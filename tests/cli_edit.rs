@@ -88,6 +88,33 @@ fn habit_archive_fetches_the_list_once() {
 }
 
 #[test]
+fn habit_unarchive_sets_status_zero_and_keeps_fields() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/api/v2/habits");
+        then.status(200).json_body(json!([
+            {"id": "h1", "name": "Water", "etag": "e1", "goal": 5.0, "status": 1},
+        ]));
+    });
+    let update = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/v2/habits/batch")
+            .json_body(json!({"update": [
+                {"id": "h1", "name": "Water", "etag": "e1", "goal": 5.0, "status": 0},
+            ]}));
+        then.status(200)
+            .json_body(json!({"id2etag": {}, "id2error": {}}));
+    });
+    let out = run(&server, &["habit", "unarchive", "Water"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    update.assert();
+}
+
+#[test]
 fn habit_edit_by_unknown_id_sends_nothing() {
     let server = MockServer::start();
     server.mock(|when, then| {
