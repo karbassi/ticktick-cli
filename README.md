@@ -134,6 +134,7 @@ ticktick-cli <COMMAND> [OPTIONS]
 | `habit checkin <habit>` | | Record a check-in |
 | `habit log <habits...>` | | Query check-in history |
 | `habit archive <habits...>` | | Archive habits |
+| `habit unarchive <habits...>` | | Unarchive habits |
 | `habit section list/add/delete/rename` | | Manage habit sections |
 | `calendar list` | | List calendar accounts |
 | `calendar events [--from] [--to]` | | Query calendar events |
@@ -452,7 +453,7 @@ Full coverage of the [TickTick OpenAPI specification](https://developer.ticktick
 |------|--------|------|--------|--------|
 | **Tags** | — | — | `tag merge` | — |
 | **Filters** | `filter add` | `filter list` | `filter edit` | `filter delete` |
-| **Habits** | `habit add` | `habit list`, `habit log` | `habit edit`, `habit checkin`, `habit archive` | `habit delete` |
+| **Habits** | `habit add` | `habit list`, `habit log` | `habit edit`, `habit checkin`, `habit archive`, `habit unarchive` | `habit delete` |
 | **Habit Sections** | `habit section add` | — | `habit section rename` | `habit section delete` |
 | **Focus** | `focus start` | `focus status`, `focus stats`, `focus timeline` | `focus pause`, `focus resume`, `focus stop` | — |
 | **Calendar** | — | `calendar list`, `calendar events` | — | — |

@@ -1243,6 +1243,20 @@ Examples:
         habits: Vec<String>,
     },
 
+    /// Unarchive one or more habits
+    ///
+    /// Sets the habit status back to active (status 0).
+    /// Requires v2 API authentication (session token).
+    #[command(after_long_help = "\
+Examples:
+  ticktick-cli habit unarchive 'Old Habit'
+")]
+    Unarchive {
+        /// Habit names or IDs to unarchive
+        #[arg(num_args = 1.., required = true)]
+        habits: Vec<String>,
+    },
+
     /// Manage habit sections (grouping)
     #[command(subcommand)]
     Section(HabitSectionCommands),
@@ -2126,6 +2140,41 @@ fn set_projects_closed(projects: &[String], closed: bool) -> Result<(), String> 
                     error: Some(e),
                 },
             }
+        })
+        .collect();
+    output_results(&results)
+}
+
+/// Set each habit's status (1 = archived, 0 = active), reporting per-habit results.
+fn set_habits_status(habits: &[String], status: i32) -> Result<(), String> {
+    let fields = crate::api::habit::HabitFields {
+        status: Some(status),
+        ..Default::default()
+    };
+    let results: Vec<BulkResult> = habits
+        .iter()
+        .zip(crate::api::habit::resolve_records(habits)?)
+        .map(|(h, record)| match record {
+            Ok(record) => match crate::api::habit::update(record, &fields) {
+                Ok(result) => BulkResult {
+                    id: h.clone(),
+                    status: "ok".into(),
+                    data: Some(result),
+                    error: None,
+                },
+                Err(e) => BulkResult {
+                    id: h.clone(),
+                    status: "error".into(),
+                    data: None,
+                    error: Some(e),
+                },
+            },
+            Err(e) => BulkResult {
+                id: h.clone(),
+                status: "error".into(),
+                data: None,
+                error: Some(e),
+            },
         })
         .collect();
     output_results(&results)
@@ -3090,40 +3139,8 @@ pub fn run() -> Result<(), String> {
                 crate::output::success(&result);
                 Ok(())
             }
-            HabitCommands::Archive { habits } => {
-                let fields = crate::api::habit::HabitFields {
-                    status: Some(1),
-                    ..Default::default()
-                };
-                let results: Vec<BulkResult> = habits
-                    .iter()
-                    .zip(crate::api::habit::resolve_records(&habits)?)
-                    .map(|(h, record)| match record {
-                        Ok(record) => match crate::api::habit::update(record, &fields) {
-                            Ok(result) => BulkResult {
-                                id: h.clone(),
-                                status: "ok".into(),
-                                data: Some(result),
-                                error: None,
-                            },
-                            Err(e) => BulkResult {
-                                id: h.clone(),
-                                status: "error".into(),
-                                data: None,
-                                error: Some(e),
-                            },
-                        },
-                        Err(e) => BulkResult {
-                            id: h.clone(),
-                            status: "error".into(),
-                            data: None,
-                            error: Some(e),
-                        },
-                    })
-                    .collect();
-
-                output_results(&results)
-            }
+            HabitCommands::Archive { habits } => set_habits_status(&habits, 1),
+            HabitCommands::Unarchive { habits } => set_habits_status(&habits, 0),
             HabitCommands::Section(subcmd) => match subcmd {
                 HabitSectionCommands::List => {
                     let sections = crate::api::habit::list_sections()?;

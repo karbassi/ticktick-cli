@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `project archive <projects...>` and `project unarchive <projects...>` set `closed` through the official `POST /open/v1/project/{id}`, with per-project results. The project keeps its name, color, and tasks (verified live). `project list --archived` shows only archived projects; plain `project list` still shows all of them, with `"closed": true` on archived ones. CLI only: the MCP tool schemas stay identical to the Python contract. (#9)
+- `habit unarchive <habits...>` sets a habit back to active (status 0), the reverse of `habit archive`, through the same v2 update that resends the full record. Verified live: the habit keeps its color. CLI only: the MCP tool list stays identical to the Python contract. (#11)
 
 ### Changed
 
