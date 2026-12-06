@@ -177,6 +177,66 @@ fn habit_list_accepts_a_numeric_target_start_date() {
 }
 
 #[test]
+fn project_archive_and_unarchive_send_only_closed() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/open/v1/project");
+        then.status(200).json_body(json!([
+            {"id": "p1", "name": "Old"},
+            {"id": "p2", "name": "Older", "closed": true},
+        ]));
+    });
+    let archive = server.mock(|when, then| {
+        when.method(POST)
+            .path("/open/v1/project/p1")
+            .json_body(json!({"id": "p1", "closed": true}));
+        then.status(200)
+            .json_body(json!({"id": "p1", "name": "Old", "closed": true}));
+    });
+    let unarchive = server.mock(|when, then| {
+        when.method(POST)
+            .path("/open/v1/project/p2")
+            .json_body(json!({"id": "p2", "closed": false}));
+        then.status(200)
+            .json_body(json!({"id": "p2", "name": "Older", "closed": false}));
+    });
+    for args in [
+        ["project", "archive", "Old"],
+        ["project", "unarchive", "Older"],
+    ] {
+        let out = run(&server, &args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    archive.assert();
+    unarchive.assert();
+}
+
+#[test]
+fn project_list_archived_shows_only_closed() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/open/v1/project");
+        then.status(200).json_body(json!([
+            {"id": "p1", "name": "Active"},
+            {"id": "p2", "name": "Gone", "closed": true},
+        ]));
+    });
+    let out = run(&server, &["project", "list", "--archived"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let projects: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(projects.as_array().unwrap().len(), 1);
+    assert_eq!(projects[0]["id"], "p2");
+}
+
+#[test]
 fn project_get_inbox_needs_no_project_record() {
     let server = MockServer::start();
     let any = server.mock(|when, then| {

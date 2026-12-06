@@ -1570,8 +1570,39 @@ enum ProjectCommands {
     #[command(after_long_help = "\
 Examples:
   ticktick-cli project list
+  ticktick-cli project list --archived
 ")]
-    List,
+    List {
+        /// Show only archived projects
+        #[arg(long)]
+        archived: bool,
+    },
+
+    /// Archive one or more projects
+    ///
+    /// Archived projects keep their tasks and still appear in 'project list'
+    /// with "closed": true.
+    #[command(after_long_help = "\
+Examples:
+  ticktick-cli project archive 'Old Project'
+  ticktick-cli project archive proj1 proj2
+")]
+    Archive {
+        /// Project names or IDs to archive
+        #[arg(num_args = 1.., required = true)]
+        projects: Vec<String>,
+    },
+
+    /// Unarchive one or more projects
+    #[command(after_long_help = "\
+Examples:
+  ticktick-cli project unarchive 'Old Project'
+")]
+    Unarchive {
+        /// Project names or IDs to unarchive
+        #[arg(num_args = 1.., required = true)]
+        projects: Vec<String>,
+    },
 
     /// List the members of a project
     ///
@@ -2068,6 +2099,36 @@ fn resolve_folder_flag(folder: Option<String>) -> Result<Option<Option<String>>,
             Ok(Some(Some(id)))
         }
     }
+}
+
+/// Archive (`closed = true`) or unarchive each project, reporting per-project results.
+fn set_projects_closed(projects: &[String], closed: bool) -> Result<(), String> {
+    let fields = crate::api::project::ProjectFields {
+        closed: Some(closed),
+        ..Default::default()
+    };
+    let results: Vec<BulkResult> = projects
+        .iter()
+        .map(|p| {
+            match crate::api::project::resolve_id(p)
+                .and_then(|id| crate::api::project::update(&id, &fields))
+            {
+                Ok(project) => BulkResult {
+                    id: p.clone(),
+                    status: "ok".into(),
+                    data: Some(serde_json::to_value(&project).unwrap_or_default()),
+                    error: None,
+                },
+                Err(e) => BulkResult {
+                    id: p.clone(),
+                    status: "error".into(),
+                    data: None,
+                    error: Some(e),
+                },
+            }
+        })
+        .collect();
+    output_results(&results)
 }
 
 /// After a task create/update, detect the inbox project ID from the response
@@ -3191,10 +3252,16 @@ pub fn run() -> Result<(), String> {
             }
         },
         Commands::Project(subcmd) => match subcmd {
-            ProjectCommands::List => {
-                crate::output::success(&crate::api::project::get_all()?);
+            ProjectCommands::List { archived } => {
+                let mut projects = crate::api::project::get_all()?;
+                if archived {
+                    projects.retain(|p| p.closed);
+                }
+                crate::output::success(&projects);
                 Ok(())
             }
+            ProjectCommands::Archive { projects } => set_projects_closed(&projects, true),
+            ProjectCommands::Unarchive { projects } => set_projects_closed(&projects, false),
             ProjectCommands::Members { name } => {
                 let id = crate::api::project::resolve_id(&name)?;
                 crate::output::success(&crate::api::project::members(&id)?);
@@ -3219,6 +3286,7 @@ pub fn run() -> Result<(), String> {
                     view_mode,
                     kind,
                     group_id,
+                    closed: None,
                 };
                 crate::output::success(&crate::api::project::create(&fields)?);
                 Ok(())
@@ -3239,6 +3307,7 @@ pub fn run() -> Result<(), String> {
                     view_mode,
                     kind,
                     group_id,
+                    closed: None,
                 };
                 crate::output::success(&crate::api::project::update(&project_id, &fields)?);
                 Ok(())

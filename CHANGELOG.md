@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `project archive <projects...>` and `project unarchive <projects...>` set `closed` through the official `POST /open/v1/project/{id}`, with per-project results. The project keeps its name, color, and tasks (verified live). `project list --archived` shows only archived projects; plain `project list` still shows all of them, with `"closed": true` on archived ones. CLI only: the MCP tool schemas stay identical to the Python contract. (#9)
+
 ### Changed
 
 - `task subtask` and the MCP `set_subtask` set the parent through the official `POST /open/v1/task/{id}` (`parentId`) instead of v2 `/batch/taskParent`, so they no longer need the v2 session token. `task subtask` makes one request per child and reports each child's result, like `task unparent`. Verified live: the parent lists the children, and the children keep their notes. (#57)
