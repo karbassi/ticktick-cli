@@ -24,7 +24,7 @@ src/
     calendar.rs  — calendar accounts and events (read-only) via v2 API
     focus.rs     — focus log via v1; timer control and statistics via v2 + ms.ticktick.com APIs
     habit.rs     — habit CRUD, check-in, query, section writes via v2 API; section list via v1
-    v2.rs        — v2 API session auth (cookie-based), HTTP helpers (get/post/put), batch check, completed tasks, subtask parent batch, profile, settings, trash
+    v2.rs        — v2 API session auth (cookie-based), HTTP helpers (get/post/put), batch check, completed tasks, profile, settings, trash
   config.rs      — XDG config storage (locked load-modify-save via `update`), .env loading, v2 session/device management
   output.rs      — JSON output helpers (success to stdout, errors to stderr)
   mcp/           — `ticktick-cli mcp`, a drop-in for the Python `ticktick-mcp` server (see mcp/README.md)

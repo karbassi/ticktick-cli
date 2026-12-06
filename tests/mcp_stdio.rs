@@ -822,10 +822,10 @@ fn subtask_and_unparent() {
     let server = MockServer::start();
     let parent = server.mock(|when, then| {
         when.method(POST)
-            .path(v2("/batch/taskParent"))
-            .header("Cookie", format!("t={SESSION_TOKEN}"))
-            .json_body(json!([{"taskId": "t2", "parentId": "t1", "projectId": "inbox1"}]));
-        then.status(200).json_body(json!({"ok": true}));
+            .path(v1("/task/t2"))
+            .json_body(json!({"taskId": "t2", "projectId": "inbox1", "parentId": "t1"}));
+        then.status(200)
+            .json_body(json!({"id": "t2", "parentId": "t1"}));
     });
     let unparent = server.mock(|when, then| {
         when.method(POST)

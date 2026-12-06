@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `task subtask` and the MCP `set_subtask` set the parent through the official `POST /open/v1/task/{id}` (`parentId`) instead of v2 `/batch/taskParent`, so they no longer need the v2 session token. `task subtask` makes one request per child and reports each child's result, like `task unparent`. Verified live: the parent lists the children, and the children keep their notes. (#57)
+
 ## [1.0.0-rc.6]
 
 ### Fixed

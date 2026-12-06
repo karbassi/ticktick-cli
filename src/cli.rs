@@ -2657,30 +2657,30 @@ pub fn run() -> Result<(), String> {
                 stdin,
             } => {
                 let inputs = collect_inputs(child_ids, stdin)?;
+                let token = crate::config::get_access_token()?;
                 let project_id = crate::api::project::resolve_id(&project)?;
-
-                let parents: Vec<crate::api::v2::TaskParent> = inputs
-                    .iter()
-                    .map(|child_id| crate::api::v2::TaskParent {
-                        parent_id: parent_id.clone(),
-                        project_id: project_id.clone(),
-                        task_id: child_id.clone(),
-                    })
-                    .collect();
-
-                crate::api::v2::set_task_parents(&parents)?;
 
                 let results: Vec<BulkResult> = inputs
                     .iter()
-                    .map(|child_id| BulkResult {
-                        id: child_id.clone(),
-                        status: "ok".into(),
-                        data: Some(serde_json::json!({
-                            "taskId": child_id,
-                            "parentId": parent_id,
-                            "projectId": project_id,
-                        })),
-                        error: None,
+                    .map(|child_id| {
+                        let fields = crate::api::task::TaskFields {
+                            parent_id: Some(Some(parent_id.clone())),
+                            ..Default::default()
+                        };
+                        match crate::api::task::update(&token, &project_id, child_id, &fields) {
+                            Ok(task) => BulkResult {
+                                id: child_id.clone(),
+                                status: "ok".into(),
+                                data: Some(serde_json::to_value(&task).unwrap_or_default()),
+                                error: None,
+                            },
+                            Err(e) => BulkResult {
+                                id: child_id.clone(),
+                                status: "error".into(),
+                                data: None,
+                                error: Some(e),
+                            },
+                        }
                     })
                     .collect();
 
