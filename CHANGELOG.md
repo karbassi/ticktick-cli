@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `project archive <projects...>` and `project unarchive <projects...>` set `closed` through the official `POST /open/v1/project/{id}`, with per-project results. The project keeps its name, color, and tasks (verified live). `project list --archived` shows only archived projects; plain `project list` still shows all of them, with `"closed": true` on archived ones. CLI only: the MCP tool schemas stay identical to the Python contract. (#9)
 - `habit unarchive <habits...>` sets a habit back to active (status 0), the reverse of `habit archive`, through the same v2 update that resends the full record. Verified live: the habit keeps its color. CLI only: the MCP tool list stays identical to the Python contract. (#11)
 
+### Fixed
+
+- `project edit --folder none` and the MCP `edit_project` with `remove_folder` now actually take a project out of its folder. The official API ignores every way of clearing `groupId` (`"NONE"`, `""`, `null`; live-tested), so the clear goes through v2 `/batch/project` with the project's full record and `groupId: "NONE"`, which needs the v2 session token. Before, both reported success while the project stayed in its folder. (#61)
+- Every folder change (move or remove) is read back after saving and is an error if TickTick didn't apply it, since both APIs answer 200 either way.
+- `project add --folder none` is an error: a new project has no folder to leave. The MCP `edit_project` rejects `folder` together with `remove_folder` instead of silently ignoring `folder`.
+
 ### Changed
 
 - `task subtask` and the MCP `set_subtask` set the parent through the official `POST /open/v1/task/{id}` (`parentId`) instead of v2 `/batch/taskParent`, so they no longer need the v2 session token. `task subtask` makes one request per child and reports each child's result, like `task unparent`. Verified live: the parent lists the children, and the children keep their notes. (#57)
