@@ -6,7 +6,6 @@ Features available in the TickTick web/mobile app that are not yet implemented i
 |---------|-------------|-------|
 | Task uncomplete / reopen | No way to un-complete a task | [#5](https://github.com/karbassi/ticktick-cli/issues/5) |
 | Task restore from trash | `task trash` lists items but can't restore them | [#6](https://github.com/karbassi/ticktick-cli/issues/6) |
-| Kanban columns | Can't list/create/reorder columns or assign tasks to columns | [#7](https://github.com/karbassi/ticktick-cli/issues/7) |
 | Task progress | The `progress` field (0-100%) is not exposed | [#8](https://github.com/karbassi/ticktick-cli/issues/8) |
 | Archived projects | No `project list --archived` or `project archive` | [#9](https://github.com/karbassi/ticktick-cli/issues/9) |
 | Settings write | `settings` is read-only; updating preferences not supported | [#10](https://github.com/karbassi/ticktick-cli/issues/10) |
