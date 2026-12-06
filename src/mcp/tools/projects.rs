@@ -61,7 +61,7 @@ pub struct EditProjectParams {
 #[tool_router(router = projects_router, vis = "pub(crate)")]
 impl TickTickServer {
     #[tool(
-        description = "List all projects (task lists) in TickTick.\n\nReturns all projects including their IDs, names, colors, and folder assignments. Does not include the Inbox: use \"inbox\" as the project name in task tools to interact with the default inbox.",
+        description = "List all projects (task lists) in TickTick.\n\nReturns all projects including their IDs, names, colors, and folder assignments. Archived projects are included with \"closed\": true. Does not include the Inbox: use \"inbox\" as the project name in task tools to interact with the default inbox.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -132,6 +132,7 @@ impl TickTickServer {
                 view_mode: nonempty(p.view_mode),
                 kind: nonempty(p.kind),
                 group_id,
+                closed: None,
             };
             let mut body = json!({});
             fields.apply_to(&mut body);
@@ -166,6 +167,7 @@ impl TickTickServer {
                 view_mode: p.view_mode,
                 kind: None,
                 group_id,
+                closed: None,
             };
             let mut body = json!({ "id": pid });
             fields.apply_to(&mut body);

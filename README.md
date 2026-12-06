@@ -90,11 +90,13 @@ ticktick-cli <COMMAND> [OPTIONS]
 | `task move <project> <task_ids...> --to <dest>` | `task mv` | Move one or more tasks to a different project |
 | `task assign <project> <task_id> --assignee <username>` | | Assign a task to a project member (shared projects only) |
 | `task unassign <project> <task_id>` | | Remove a task's assignee |
-| `project list` | | List all projects |
+| `project list [--archived]` | | List all projects (`--archived`: only archived) |
 | `project get <name>` | | Get project details by name or ID |
 | `project members <project>` | | List project members (usernames for `task assign`) |
 | `project add <name>` | | Create a new project |
 | `project edit <project>` | | Edit a project |
+| `project archive <projects...>` | | Archive projects |
+| `project unarchive <projects...>` | | Unarchive projects |
 | `project delete <project>` | `project rm` | Delete a project |
 | `project column list <project>` | | List a project's kanban columns |
 | `project column add <project> --name <name>` | | Create a kanban column |
@@ -431,7 +433,7 @@ Full coverage of the [TickTick OpenAPI specification](https://developer.ticktick
 | Area | Create | Read | Update | Delete |
 |------|--------|------|--------|--------|
 | **Tasks** | `task add` | `task list`, `task get` | `task edit` | `task delete` |
-| **Projects** | `project add` | `project list`, `project get` | `project edit` | `project delete` |
+| **Projects** | `project add` | `project list`, `project get` | `project edit`, `project archive`, `project unarchive` | `project delete` |
 | **Completion** | `task complete` | — | — | — |
 | **Move** | — | — | `task move` | — |
 | **Subtasks** | — | — | `task subtask`, `task unparent` | — |

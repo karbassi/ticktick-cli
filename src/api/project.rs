@@ -9,6 +9,8 @@ pub struct ProjectFields {
     pub kind: Option<String>,
     /// Some(Some(id)) = set group, Some(None) = clear group via "NONE", None = skip
     pub group_id: Option<Option<String>>,
+    /// Some(true) = archive, Some(false) = unarchive, None = skip
+    pub closed: Option<bool>,
 }
 
 impl ProjectFields {
@@ -33,6 +35,9 @@ impl ProjectFields {
                 body["groupId"] = serde_json::Value::String("NONE".to_string());
             }
             None => {}
+        }
+        if let Some(closed) = self.closed {
+            body["closed"] = serde_json::Value::Bool(closed);
         }
     }
 }
