@@ -434,6 +434,7 @@ Full coverage of the [TickTick OpenAPI specification](https://developer.ticktick
 | **Projects** | `project add` | `project list`, `project get` | `project edit` | `project delete` |
 | **Completion** | `task complete` | — | — | — |
 | **Move** | — | — | `task move` | — |
+| **Subtasks** | — | — | `task subtask`, `task unparent` | — |
 | **Comments** | `task comment add` | `task comment list` | — | `task comment delete` |
 
 | **Assignment** | — | `project members` | `task assign`, `task unassign` | — |
@@ -453,7 +454,7 @@ Full coverage of the [TickTick OpenAPI specification](https://developer.ticktick
 | **Habit Sections** | `habit section add` | — | `habit section rename` | `habit section delete` |
 | **Focus** | `focus start` | `focus status`, `focus stats`, `focus timeline` | `focus pause`, `focus resume`, `focus stop` | — |
 | **Calendar** | — | `calendar list`, `calendar events` | — | — |
-| **Task Ops** | — | `task list --completed`, `task trash` | `task subtask`, `task unparent` | — |
+| **Task Ops** | — | `task list --completed`, `task trash` | — | — |
 | **Account** | — | `profile`, `settings`, `sync` | — | — |
 
 ### Known Limitations

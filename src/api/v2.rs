@@ -1,5 +1,4 @@
 use crate::config;
-use serde::{Deserialize, Serialize};
 
 const DEFAULT_V2_BASE_URL: &str = "https://api.ticktick.com/api/v2";
 
@@ -178,27 +177,6 @@ pub fn list_completed_by_project(project_id: &str) -> Result<Vec<serde_json::Val
 }
 
 // ---------------------------------------------------------------------------
-// Subtask parent batch
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TaskParent {
-    pub parent_id: String,
-    pub project_id: String,
-    pub task_id: String,
-}
-
-/// Set parent-child relationships for tasks using the v2 batch endpoint.
-pub fn set_task_parents(parents: &[TaskParent]) -> Result<(), String> {
-    let token = get_session_token()?;
-    let body = serde_json::to_value(parents)
-        .map_err(|e| format!("failed to serialize parent request: {e}"))?;
-    v2_post("/batch/taskParent", &token, &body)?;
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
 // User profile / settings
 // ---------------------------------------------------------------------------
 
@@ -290,18 +268,5 @@ mod tests {
     #[test]
     fn url_encode_preserves_unreserved() {
         assert_eq!(url_encode("abc-123_def.ghi~"), "abc-123_def.ghi~");
-    }
-
-    #[test]
-    fn task_parent_serialization() {
-        let parent = TaskParent {
-            parent_id: "parent123".to_string(),
-            project_id: "proj456".to_string(),
-            task_id: "task789".to_string(),
-        };
-        let json = serde_json::to_value(&parent).unwrap();
-        assert_eq!(json["parentId"], "parent123");
-        assert_eq!(json["projectId"], "proj456");
-        assert_eq!(json["taskId"], "task789");
     }
 }

@@ -10,7 +10,6 @@ use crate::api::task::{
     ChecklistItem, DateField, TaskFields, TaskMove, add_reminders, assign_body, complete_chunks,
     unassign_body,
 };
-use crate::api::v2::TaskParent;
 use crate::config;
 use crate::mcp::TickTickServer;
 use crate::mcp::util::{
@@ -605,7 +604,7 @@ impl TickTickServer {
     }
 
     #[tool(
-        description = "Make a task a subtask of another task.\n\nBoth tasks must be in the same project. Requires the v2 session token.",
+        description = "Make a task a subtask of another task.\n\nBoth tasks must be in the same project.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -616,13 +615,13 @@ impl TickTickServer {
     async fn set_subtask(&self, Parameters(p): Parameters<SetSubtaskParams>) -> ToolResult {
         run(move || {
             let pid = resolve_project_id(&p.project)?;
-            let parents = [TaskParent {
-                task_id: p.task_id.clone(),
-                parent_id: p.parent_id.clone(),
-                project_id: pid,
-            }];
-            let body = serde_json::to_value(parents).map_err(|e| e.to_string())?;
-            util::v2_post("/batch/taskParent", &body)?;
+            let mut body = json!({ "taskId": p.task_id, "projectId": pid });
+            TaskFields {
+                parent_id: Some(Some(p.parent_id.clone())),
+                ..Default::default()
+            }
+            .apply_to(&mut body);
+            util::v1_post(&format!("/task/{}", p.task_id), &body)?;
             Ok(format!(
                 "Task {} is now a subtask of {}",
                 p.task_id, p.parent_id
