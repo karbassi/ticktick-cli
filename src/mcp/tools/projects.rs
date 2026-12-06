@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::api::project::ProjectFields;
+use crate::api::project::{self, ProjectFields};
 use crate::mcp::TickTickServer;
 use crate::mcp::util::{self, ToolResult, nonempty, resolve_folder_id, resolve_project_id, run};
 
@@ -142,7 +142,7 @@ impl TickTickServer {
     }
 
     #[tool(
-        description = "Update an existing project's properties.\n\nOnly provided fields are changed.",
+        description = "Update an existing project's properties.\n\nOnly provided fields are changed. A folder change is checked after saving and is an error if TickTick didn't apply it. remove_folder needs the v2 session token.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -153,10 +153,14 @@ impl TickTickServer {
     async fn edit_project(&self, Parameters(p): Parameters<EditProjectParams>) -> ToolResult {
         run(move || {
             let pid = resolve_project_id(&p.project)?;
+            let folder = nonempty(p.folder);
+            if p.remove_folder && folder.is_some() {
+                return Err("pass either folder or remove_folder, not both".to_string());
+            }
             let group_id = if p.remove_folder {
                 Some(None)
             } else {
-                match nonempty(p.folder) {
+                match folder {
                     Some(folder) => Some(Some(resolve_folder_id(&folder)?.0)),
                     None => None,
                 }
@@ -171,7 +175,26 @@ impl TickTickServer {
             };
             let mut body = json!({ "id": pid });
             fields.apply_to(&mut body);
-            util::v1_post(&format!("/project/{pid}"), &body)
+            let path = format!("/project/{pid}");
+            // A clear on its own has nothing for v1 to do.
+            let resp = if body.as_object().is_some_and(|o| o.len() > 1) || !fields.clears_group() {
+                Some(util::v1_post(&path, &body)?)
+            } else {
+                None
+            };
+            if fields.clears_group() {
+                let check = util::v2_get("/batch/check/0")?;
+                let batch = project::clear_group_body(&check, &pid)?;
+                project::check_batch_errors(&util::v2_post("/batch/project", &batch)?)?;
+            }
+            match fields.expected_group() {
+                Some(expected) => {
+                    let back = util::v1_get(&path)?;
+                    project::verify_group(&back, expected)?;
+                    Ok(back)
+                }
+                None => resp.ok_or_else(|| "no project update was sent".to_string()),
+            }
         })
         .await
     }

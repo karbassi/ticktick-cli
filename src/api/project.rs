@@ -7,7 +7,9 @@ pub struct ProjectFields {
     pub color: Option<String>,
     pub view_mode: Option<String>,
     pub kind: Option<String>,
-    /// Some(Some(id)) = set group, Some(None) = clear group via "NONE", None = skip
+    /// Some(Some(id)) = set group, Some(None) = clear group, None = skip.
+    /// v1 ignores every way of clearing, so `apply_to` leaves a clear out and
+    /// callers send it with [`clear_group_body`] through v2 `/batch/project`.
     pub group_id: Option<Option<String>>,
     /// Some(true) = archive, Some(false) = unarchive, None = skip
     pub closed: Option<bool>,
@@ -27,19 +29,73 @@ impl ProjectFields {
         if let Some(ref k) = self.kind {
             body["kind"] = serde_json::Value::String(k.clone());
         }
-        match &self.group_id {
-            Some(Some(gid)) => {
-                body["groupId"] = serde_json::Value::String(gid.clone());
-            }
-            Some(None) => {
-                body["groupId"] = serde_json::Value::String("NONE".to_string());
-            }
-            None => {}
+        if let Some(Some(gid)) = &self.group_id {
+            body["groupId"] = serde_json::Value::String(gid.clone());
         }
         if let Some(closed) = self.closed {
             body["closed"] = serde_json::Value::Bool(closed);
         }
     }
+
+    /// True when these fields ask to take the project out of its folder.
+    pub fn clears_group(&self) -> bool {
+        matches!(self.group_id, Some(None))
+    }
+
+    /// The folder the project should end up in, when the fields change it.
+    pub fn expected_group(&self) -> Option<Option<&str>> {
+        self.group_id.as_ref().map(|g| g.as_deref())
+    }
+}
+
+/// The v2 `/batch/project` body that takes a project out of its folder.
+///
+/// `check` is a v2 `/batch/check/0` response. v2 replaces the whole record and
+/// clears only on the literal `"NONE"` (`""` and `null` are ignored), so the
+/// project's full profile is resent with that one change.
+pub fn clear_group_body(
+    check: &serde_json::Value,
+    project_id: &str,
+) -> Result<serde_json::Value, String> {
+    let mut profile = check["projectProfiles"]
+        .as_array()
+        .and_then(|ps| ps.iter().find(|p| p["id"] == project_id))
+        .cloned()
+        .ok_or_else(|| format!("project {project_id} not found in v2 sync data"))?;
+    profile["groupId"] = serde_json::Value::String("NONE".to_string());
+    Ok(serde_json::json!({ "add": [], "update": [profile], "delete": [] }))
+}
+
+/// An error when a v2 batch response reports a per-item failure.
+pub fn check_batch_errors(resp: &serde_json::Value) -> Result<(), String> {
+    match resp["id2error"].as_object() {
+        Some(errors) if !errors.is_empty() => Err(format!(
+            "TickTick rejected the folder change: {}",
+            serde_json::Value::Object(errors.clone())
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// An error unless a read-back project (raw JSON) is in `expected` (None = no folder).
+///
+/// Neither API's response can be trusted here: both return 200 whether or not
+/// the change was applied, and v1 leaves `groupId` out of its response.
+pub fn verify_group(project: &serde_json::Value, expected: Option<&str>) -> Result<(), String> {
+    let actual = project["groupId"].as_str().filter(|g| !g.is_empty());
+    if actual == expected {
+        return Ok(());
+    }
+    Err(match expected {
+        None => format!(
+            "TickTick did not remove the project from its folder (still in folder {})",
+            actual.unwrap_or_default()
+        ),
+        Some(want) => format!(
+            "TickTick did not move the project to folder {want} (folder is {})",
+            actual.unwrap_or("none")
+        ),
+    })
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -252,16 +308,48 @@ pub fn create(fields: &ProjectFields) -> Result<Project, String> {
         .map_err(|e| format!("failed to parse project: {e}"))
 }
 
+/// Update a project. A folder change is read back and is an error if TickTick
+/// didn't apply it; taking a project out of its folder needs the v2 session token.
 pub fn update(project_id: &str, fields: &ProjectFields) -> Result<Project, String> {
     let token = config::get_access_token()?;
 
     let mut body = serde_json::json!({ "id": project_id });
     fields.apply_to(&mut body);
 
-    let resp = super::post(&format!("/project/{project_id}"), &token, &body)?;
+    // A clear on its own has nothing for v1 to do.
+    let v1_resp = if body.as_object().is_some_and(|o| o.len() > 1) || !fields.clears_group() {
+        Some(super::post(
+            &format!("/project/{project_id}"),
+            &token,
+            &body,
+        )?)
+    } else {
+        None
+    };
 
-    resp.into_json()
-        .map_err(|e| format!("failed to parse project: {e}"))
+    if fields.clears_group() {
+        let session = super::v2::get_session_token()?;
+        let batch = clear_group_body(&super::v2::batch_check()?, project_id)?;
+        let resp: serde_json::Value = super::v2::v2_post("/batch/project", &session, &batch)?
+            .into_json()
+            .map_err(|e| format!("failed to parse folder change response: {e}"))?;
+        check_batch_errors(&resp)?;
+    }
+
+    if let Some(expected) = fields.expected_group() {
+        let back: serde_json::Value = super::get(&format!("/project/{project_id}"), &token)?
+            .into_json()
+            .map_err(|e| format!("failed to parse project: {e}"))?;
+        verify_group(&back, expected)?;
+        return serde_json::from_value(back).map_err(|e| format!("failed to parse project: {e}"));
+    }
+
+    match v1_resp {
+        Some(resp) => resp
+            .into_json()
+            .map_err(|e| format!("failed to parse project: {e}")),
+        None => Err("no project update was sent".to_string()),
+    }
 }
 
 /// Returns `false` when the user declines the confirmation prompt.
@@ -293,4 +381,58 @@ pub fn delete(project_id: &str, force: bool) -> Result<bool, String> {
 
     super::delete(&format!("/project/{project_id}"), &token)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn clearing_a_folder_sends_nothing_to_v1() {
+        let fields = ProjectFields {
+            name: Some("Job".into()),
+            group_id: Some(None),
+            ..Default::default()
+        };
+        let mut body = json!({ "id": "p1" });
+        fields.apply_to(&mut body);
+        assert_eq!(body, json!({ "id": "p1", "name": "Job" }));
+        assert!(fields.clears_group());
+        assert_eq!(fields.expected_group(), Some(None));
+    }
+
+    #[test]
+    fn clear_group_body_resends_the_full_profile_with_none() {
+        let check = json!({ "projectProfiles": [
+            { "id": "p0", "name": "Other", "groupId": "g1" },
+            { "id": "p1", "name": "Work", "groupId": "g1", "etag": "e1", "color": "#F00" },
+        ]});
+        assert_eq!(
+            clear_group_body(&check, "p1").unwrap(),
+            json!({ "add": [], "delete": [], "update": [
+                { "id": "p1", "name": "Work", "groupId": "NONE", "etag": "e1", "color": "#F00" },
+            ]})
+        );
+        assert!(clear_group_body(&check, "missing").is_err());
+    }
+
+    #[test]
+    fn verify_group_treats_missing_and_empty_as_no_folder() {
+        assert!(verify_group(&json!({ "id": "p1" }), None).is_ok());
+        assert!(verify_group(&json!({ "id": "p1", "groupId": "" }), None).is_ok());
+        assert!(verify_group(&json!({ "id": "p1", "groupId": null }), None).is_ok());
+        assert!(verify_group(&json!({ "id": "p1", "groupId": "g1" }), Some("g1")).is_ok());
+        let still = verify_group(&json!({ "id": "p1", "groupId": "g1" }), None).unwrap_err();
+        assert!(still.contains("still in folder g1"), "{still}");
+        let wrong = verify_group(&json!({ "id": "p1" }), Some("g2")).unwrap_err();
+        assert!(wrong.contains("folder g2"), "{wrong}");
+    }
+
+    #[test]
+    fn check_batch_errors_fails_only_on_item_errors() {
+        assert!(check_batch_errors(&json!({ "id2etag": {}, "id2error": {} })).is_ok());
+        assert!(check_batch_errors(&json!({ "id2etag": {} })).is_ok());
+        assert!(check_batch_errors(&json!({ "id2error": { "p1": "EXCEED" } })).is_err());
+    }
 }
