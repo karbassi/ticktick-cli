@@ -11,7 +11,8 @@ A command-line interface for [TickTick](https://ticktick.com) task management, b
 - Full task management: create, edit, complete, delete, move with bulk operations
 - Task details: content, description, tags, checklist items, reminders, recurrence
 - Timeblocking: start/due dates, durations, all-day events, local timezone with account mismatch detection
-- Project options: color, view mode (list/kanban/timeline), kind (task/note)
+- Project options: color, view mode (list/kanban/timeline), kind (task/note), folders, archive/unarchive
+- Folder moves are read back after saving, so a change TickTick didn't apply is an error, not a silent success
 - Shell completions (bash, zsh, fish)
 
 ## Installation
@@ -325,7 +326,7 @@ All datetime values (`--due`, `--start`) use your **local system timezone** by d
 
 ### v2 API authentication
 
-Some commands (tag merge, habits, filters, focus timer/stats, calendar, completed tasks) use TickTick's internal v2 API which requires a session token:
+Some commands (tag merge, habits, filters, focus timer/stats, calendar, completed tasks, removing a project from its folder) use TickTick's internal v2 API which requires a session token:
 
 1. Log in at [ticktick.com](https://ticktick.com) in your browser
 2. Open DevTools → Network tab

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.7]
+
 ### Added
 
 - `project archive <projects...>` and `project unarchive <projects...>` set `closed` through the official `POST /open/v1/project/{id}`, with per-project results. The project keeps its name, color, and tasks (verified live). `project list --archived` shows only archived projects; plain `project list` still shows all of them, with `"closed": true` on archived ones. CLI only: the MCP tool schemas stay identical to the Python contract. (#9)
