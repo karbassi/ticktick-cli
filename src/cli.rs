@@ -1673,7 +1673,7 @@ Examples:
         #[arg(long)]
         kind: Option<String>,
 
-        /// Assign to a folder (name or ID); use 'none' to remove from folder
+        /// Put the project in a folder (name or ID)
         #[arg(long)]
         folder: Option<String>,
     },
@@ -1711,7 +1711,9 @@ Examples:
         #[arg(long)]
         kind: Option<String>,
 
-        /// Assign to a folder (name or ID); use 'none' to remove from folder
+        /// Move to a folder (name or ID); 'none' removes it from its folder (needs the
+        /// v2 session token). The change is checked after saving. For a folder named
+        /// 'none', pass its ID.
         #[arg(long)]
         folder: Option<String>,
     },
@@ -3297,6 +3299,12 @@ pub fn run() -> Result<(), String> {
                 folder,
             } => {
                 let group_id = resolve_folder_flag(folder)?;
+                if matches!(group_id, Some(None)) {
+                    return Err(
+                        "--folder none only applies to 'project edit'; a new project has no folder"
+                            .to_string(),
+                    );
+                }
                 let fields = crate::api::project::ProjectFields {
                     name: Some(name),
                     color,

@@ -1042,7 +1042,13 @@ fn project_tools() {
     let edit = server.mock(|when, then| {
         when.method(POST)
             .path(v1("/project/p1"))
-            .json_body(json!({"id": "p1", "name": "Job", "groupId": "NONE"}));
+            .json_body(json!({"id": "p1", "name": "Job"}));
+        then.status(200)
+            .json_body(json!({"id": "p1", "name": "Job"}));
+    });
+    let clear = mock_v2_folder_clear(&server);
+    server.mock(|when, then| {
+        when.method(GET).path(v1("/project/p1"));
         then.status(200)
             .json_body(json!({"id": "p1", "name": "Job"}));
     });
@@ -1063,7 +1069,7 @@ fn project_tools() {
     .ok();
     c.call_tool(
         "edit_project",
-        json!({"project": "work", "name": "Job", "folder": "home", "remove_folder": true}),
+        json!({"project": "work", "name": "Job", "remove_folder": true}),
     )
     .ok();
     c.call_tool("list_project_members", json!({"project": "Work"}))
@@ -1074,8 +1080,89 @@ fn project_tools() {
     assert_eq!(res.text, "Project work deleted");
     add.assert();
     edit.assert();
+    clear.assert();
     members.assert();
     delete.assert();
+}
+
+/// v1 ignores clearing `groupId`; v2 clears only on the literal "NONE" (#61).
+fn mock_v2_folder_clear(server: &MockServer) -> httpmock::Mock<'_> {
+    server.mock(|when, then| {
+        when.method(GET).path(v2("/batch/check/0"));
+        then.status(200).json_body(json!({"projectProfiles": [
+            {"id": "p1", "name": "Work", "groupId": "g1", "etag": "e1"},
+        ]}));
+    });
+    server.mock(|when, then| {
+        when.method(POST)
+            .path(v2("/batch/project"))
+            .json_body(json!({
+                "add": [], "delete": [],
+                "update": [{"id": "p1", "name": "Work", "groupId": "NONE", "etag": "e1"}],
+            }));
+        then.status(200)
+            .json_body(json!({"id2etag": {"p1": "e2"}, "id2error": {}}));
+    })
+}
+
+#[test]
+fn remove_folder_that_does_not_stick_is_a_tool_error() {
+    let server = MockServer::start();
+    mock_projects(&server, json!([{"id": "p1", "name": "Work"}]));
+    mock_v2_folder_clear(&server);
+    let v1_update = server.mock(|when, then| {
+        when.method(POST).path(v1("/project/p1"));
+        then.status(200).json_body(json!({"id": "p1"}));
+    });
+    server.mock(|when, then| {
+        when.method(GET).path(v1("/project/p1"));
+        then.status(200)
+            .json_body(json!({"id": "p1", "name": "Work", "groupId": "g1"}));
+    });
+    let mut c = start(&server);
+    let res = c.call_tool(
+        "edit_project",
+        json!({"project": "work", "remove_folder": true}),
+    );
+    assert!(res.is_error, "{}", res.text);
+    assert!(res.text.contains("still in folder g1"), "{}", res.text);
+    v1_update.assert_calls(0);
+}
+
+#[test]
+fn edit_project_rejects_folder_with_remove_folder() {
+    let server = MockServer::start();
+    mock_projects(&server, json!([{"id": "p1", "name": "Work"}]));
+    let writes = server.mock(|when, then| {
+        when.method(POST);
+        then.status(200).json_body(json!({}));
+    });
+    let mut c = start(&server);
+    let res = c.call_tool(
+        "edit_project",
+        json!({"project": "work", "folder": "home", "remove_folder": true}),
+    );
+    assert!(res.is_error, "{}", res.text);
+    writes.assert_calls(0);
+}
+
+#[test]
+fn remove_folder_without_a_session_writes_nothing() {
+    let server = MockServer::start();
+    mock_projects(&server, json!([{"id": "p1", "name": "Work"}]));
+    let writes = server.mock(|when, then| {
+        when.method(POST);
+        then.status(200).json_body(json!({"id": "p1"}));
+    });
+    let mut c = McpBuilder::new(&server)
+        .env("TICKTICK_V2_SESSION_TOKEN", "")
+        .start();
+    let res = c.call_tool(
+        "edit_project",
+        json!({"project": "work", "name": "Job", "remove_folder": true}),
+    );
+    assert!(res.is_error, "{}", res.text);
+    writes.assert_calls(0);
 }
 
 #[test]
