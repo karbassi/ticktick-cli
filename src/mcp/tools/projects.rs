@@ -176,6 +176,10 @@ impl TickTickServer {
             let mut body = json!({ "id": pid });
             fields.apply_to(&mut body);
             let path = format!("/project/{pid}");
+            // Checked before any write, so a missing session can't leave a half-applied edit.
+            if fields.clears_group() {
+                util::session_token()?;
+            }
             // A clear on its own has nothing for v1 to do.
             let resp = if body.as_object().is_some_and(|o| o.len() > 1) || !fields.clears_group() {
                 Some(util::v1_post(&path, &body)?)
@@ -190,7 +194,7 @@ impl TickTickServer {
             match fields.expected_group() {
                 Some(expected) => {
                     let back = util::v1_get(&path)?;
-                    project::verify_group(&back, expected)?;
+                    project::verify_group(&back, &pid, expected)?;
                     Ok(back)
                 }
                 None => resp.ok_or_else(|| "no project update was sent".to_string()),

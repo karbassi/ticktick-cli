@@ -1147,6 +1147,25 @@ fn edit_project_rejects_folder_with_remove_folder() {
 }
 
 #[test]
+fn remove_folder_without_a_session_writes_nothing() {
+    let server = MockServer::start();
+    mock_projects(&server, json!([{"id": "p1", "name": "Work"}]));
+    let writes = server.mock(|when, then| {
+        when.method(POST);
+        then.status(200).json_body(json!({"id": "p1"}));
+    });
+    let mut c = McpBuilder::new(&server)
+        .env("TICKTICK_V2_SESSION_TOKEN", "")
+        .start();
+    let res = c.call_tool(
+        "edit_project",
+        json!({"project": "work", "name": "Job", "remove_folder": true}),
+    );
+    assert!(res.is_error, "{}", res.text);
+    writes.assert_calls(0);
+}
+
+#[test]
 fn tag_batch_failure_reports_what_succeeded_and_stops() {
     let server = MockServer::start();
     let create = |name: &'static str, status: u16| {

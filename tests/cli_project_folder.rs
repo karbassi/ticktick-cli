@@ -165,3 +165,31 @@ fn project_add_rejects_folder_none_without_requests() {
     assert!(!out.status.success());
     any.assert_calls(0);
 }
+
+#[test]
+fn folder_none_without_a_session_writes_nothing() {
+    let server = MockServer::start();
+    mock_lists(&server);
+    let writes = server.mock(|when, then| {
+        when.method(POST);
+        then.status(200).json_body(json!({"id": "p1"}));
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let out = common::isolated_command(dir.path())
+        .args([
+            "project", "edit", "Work", "--name", "Job", "--folder", "none",
+        ])
+        .env("TICKTICK_ACCESS_TOKEN", common::ACCESS_TOKEN)
+        .env("TICKTICK_API_BASE", server.url("/open/v1"))
+        .env("TICKTICK_V2_BASE", server.url("/api/v2"))
+        .env("TICKTICK_V2_SESSION_TOKEN", "")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert!(
+        err["error"].as_str().unwrap().contains("v2 session token"),
+        "{err}"
+    );
+    writes.assert_calls(0);
+}

@@ -81,8 +81,27 @@ pub fn check_batch_errors(resp: &serde_json::Value) -> Result<(), String> {
 ///
 /// Neither API's response can be trusted here: both return 200 whether or not
 /// the change was applied, and v1 leaves `groupId` out of its response.
-pub fn verify_group(project: &serde_json::Value, expected: Option<&str>) -> Result<(), String> {
-    let actual = project["groupId"].as_str().filter(|g| !g.is_empty());
+pub fn verify_group(
+    project: &serde_json::Value,
+    project_id: &str,
+    expected: Option<&str>,
+) -> Result<(), String> {
+    // An empty or unrelated read-back would otherwise pass as "no folder".
+    if project["id"].as_str() != Some(project_id) {
+        return Err(format!(
+            "could not read back project {project_id} to check the folder change"
+        ));
+    }
+    let actual = match &project["groupId"] {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(g) if g.is_empty() => None,
+        serde_json::Value::String(g) => Some(g.as_str()),
+        other => {
+            return Err(format!(
+                "unexpected groupId {other} when checking project {project_id}"
+            ));
+        }
+    };
     if actual == expected {
         return Ok(());
     }
@@ -312,6 +331,12 @@ pub fn create(fields: &ProjectFields) -> Result<Project, String> {
 /// didn't apply it; taking a project out of its folder needs the v2 session token.
 pub fn update(project_id: &str, fields: &ProjectFields) -> Result<Project, String> {
     let token = config::get_access_token()?;
+    // Checked before any write, so a missing session can't leave a half-applied edit.
+    let session = if fields.clears_group() {
+        Some(super::v2::get_session_token()?)
+    } else {
+        None
+    };
 
     let mut body = serde_json::json!({ "id": project_id });
     fields.apply_to(&mut body);
@@ -327,8 +352,8 @@ pub fn update(project_id: &str, fields: &ProjectFields) -> Result<Project, Strin
         None
     };
 
-    if fields.clears_group() {
-        let session = super::v2::get_session_token()?;
+    if let Some(session) = session {
+        // Fetched after the v1 write, so the resent profile includes it.
         let batch = clear_group_body(&super::v2::batch_check()?, project_id)?;
         let resp: serde_json::Value = super::v2::v2_post("/batch/project", &session, &batch)?
             .into_json()
@@ -340,7 +365,7 @@ pub fn update(project_id: &str, fields: &ProjectFields) -> Result<Project, Strin
         let back: serde_json::Value = super::get(&format!("/project/{project_id}"), &token)?
             .into_json()
             .map_err(|e| format!("failed to parse project: {e}"))?;
-        verify_group(&back, expected)?;
+        verify_group(&back, project_id, expected)?;
         return serde_json::from_value(back).map_err(|e| format!("failed to parse project: {e}"));
     }
 
@@ -419,14 +444,22 @@ mod tests {
 
     #[test]
     fn verify_group_treats_missing_and_empty_as_no_folder() {
-        assert!(verify_group(&json!({ "id": "p1" }), None).is_ok());
-        assert!(verify_group(&json!({ "id": "p1", "groupId": "" }), None).is_ok());
-        assert!(verify_group(&json!({ "id": "p1", "groupId": null }), None).is_ok());
-        assert!(verify_group(&json!({ "id": "p1", "groupId": "g1" }), Some("g1")).is_ok());
-        let still = verify_group(&json!({ "id": "p1", "groupId": "g1" }), None).unwrap_err();
+        assert!(verify_group(&json!({ "id": "p1" }), "p1", None).is_ok());
+        assert!(verify_group(&json!({ "id": "p1", "groupId": "" }), "p1", None).is_ok());
+        assert!(verify_group(&json!({ "id": "p1", "groupId": null }), "p1", None).is_ok());
+        assert!(verify_group(&json!({ "id": "p1", "groupId": "g1" }), "p1", Some("g1")).is_ok());
+        let still = verify_group(&json!({ "id": "p1", "groupId": "g1" }), "p1", None).unwrap_err();
         assert!(still.contains("still in folder g1"), "{still}");
-        let wrong = verify_group(&json!({ "id": "p1" }), Some("g2")).unwrap_err();
+        let wrong = verify_group(&json!({ "id": "p1" }), "p1", Some("g2")).unwrap_err();
         assert!(wrong.contains("folder g2"), "{wrong}");
+    }
+
+    #[test]
+    fn verify_group_rejects_a_read_back_that_is_not_the_project() {
+        for back in [json!(null), json!({}), json!({ "id": "p2" })] {
+            assert!(verify_group(&back, "p1", None).is_err(), "{back}");
+        }
+        assert!(verify_group(&json!({ "id": "p1", "groupId": 7 }), "p1", None).is_err());
     }
 
     #[test]
