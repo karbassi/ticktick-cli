@@ -1,5 +1,4 @@
-//! `tests/fixtures/mcp-contract.json` is the Python server's `tools/list` and
-//! resource list.
+//! The fixture tracks the Python MCP contract and the CLI's additional inputs and tools.
 
 mod common;
 
@@ -107,7 +106,7 @@ fn schema_diffs(name: &str, ours: &Value, theirs: &Value) -> Vec<String> {
 }
 
 #[test]
-fn tools_match_python_contract() {
+fn tools_match_contract() {
     let fixture = fixture();
     let expected = by_name(fixture["tools"].as_array().unwrap());
 

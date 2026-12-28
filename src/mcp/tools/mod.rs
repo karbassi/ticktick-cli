@@ -78,6 +78,7 @@ fn routes() -> ToolRouter<TickTickServer> {
         + TickTickServer::countdowns_router()
         + TickTickServer::filters_router()
         + TickTickServer::focus_router()
+        + TickTickServer::focus_timers_router()
         + TickTickServer::folders_router()
         + TickTickServer::habits_router()
         + TickTickServer::search_router()

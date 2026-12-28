@@ -1,3 +1,5 @@
+use serde_json::{Value, json};
+
 use super::v2;
 
 const DEFAULT_MS_BASE_URL: &str = "https://ms.ticktick.com";
@@ -102,10 +104,75 @@ pub fn get_timeline() -> Result<serde_json::Value, String> {
 // Control endpoint (ms.ticktick.com)
 // ---------------------------------------------------------------------------
 
-/// Send focus operations to the control endpoint.
-/// Returns the full response including current session state.
-pub fn focus_op(ops: &[serde_json::Value]) -> Result<serde_json::Value, String> {
-    let token = v2::get_session_token()?;
+pub enum TimerAction {
+    Start {
+        task_id: Option<String>,
+        /// A stopwatch counts up and has no duration.
+        duration_minutes: Option<u32>,
+    },
+    Pause,
+    Resume,
+    Stop,
+}
+
+impl TimerAction {
+    /// Resolve the current session only for operations that act on an existing timer.
+    pub fn operations(
+        self,
+        status: impl FnOnce() -> Result<Value, String>,
+    ) -> Result<Vec<Value>, String> {
+        let sid = || {
+            status()?["sid"]
+                .as_str()
+                .filter(|sid| !sid.trim().is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| "no active focus session found".to_string())
+        };
+        Ok(match self {
+            Self::Start {
+                task_id,
+                duration_minutes,
+            } => {
+                let mut op = json!({
+                    "op": "start",
+                    "sid": generate_id(),
+                    "type": if duration_minutes.is_some() { 0 } else { 1 },
+                    "startTime": now_iso(),
+                });
+                if let Some(minutes) = duration_minutes {
+                    op["duration"] = json!(i64::from(minutes) * 60_000);
+                }
+                if let Some(task_id) = task_id {
+                    op["taskId"] = json!(task_id);
+                }
+                vec![op]
+            }
+            Self::Pause => vec![json!({"op": "pause", "sid": sid()?, "pauseTime": now_iso()})],
+            Self::Resume => vec![json!({"op": "resume", "sid": sid()?, "resumeTime": now_iso()})],
+            Self::Stop => {
+                let sid = sid()?;
+                vec![
+                    json!({"op": "drop", "sid": sid, "endTime": now_iso()}),
+                    json!({"op": "exit", "sid": sid}),
+                ]
+            }
+        })
+    }
+}
+
+/// Send focus operations and return the full response including session state.
+pub fn focus_op(action: TimerAction) -> Result<Value, String> {
+    let ops = action.operations(get_timer_status)?;
+    let resp = focus_request(&ops, &v2::get_session_token()?)
+        .map_err(|e| format!("focus op request failed: {e}"))?;
+    resp.into_json()
+        .map_err(|e| format!("failed to parse focus op response: {e}"))
+}
+
+pub(crate) fn focus_request(
+    ops: &[Value],
+    token: &str,
+) -> Result<ureq::Response, Box<ureq::Error>> {
     let device_id = crate::config::get_or_create_device_id();
     let x_device = v2::x_device_header(&device_id);
 
@@ -125,17 +192,14 @@ pub fn focus_op(ops: &[serde_json::Value]) -> Result<serde_json::Value, String> 
         eprintln!("> POST {ms_base}/focus/batch/focusOp");
     }
 
-    let resp = super::agent()
+    super::agent()
         .post(&format!("{ms_base}/focus/batch/focusOp"))
         .set("User-Agent", USER_AGENT)
         .set("x-device", &x_device)
         .set("Cookie", &format!("t={token}"))
         .set("Content-Type", "application/json")
         .send_json(body)
-        .map_err(|e| format!("focus op request failed: {e}"))?;
-
-    resp.into_json()
-        .map_err(|e| format!("failed to parse focus op response: {e}"))
+        .map_err(Box::new)
 }
 
 /// Generate a unique operation/session ID (hex string).

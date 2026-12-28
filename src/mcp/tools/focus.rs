@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::focus::TimerAction;
 use crate::api::v2::url_encode;
 use crate::mcp::TickTickServer;
 use crate::mcp::util::{self, ToolResult, nonempty, run};
@@ -165,6 +166,107 @@ impl TickTickServer {
             util::v1_post("/focus", &record)
         })
         .await
+    }
+}
+
+fn default_mode() -> String {
+    "pomo".to_string()
+}
+
+fn default_duration() -> i64 {
+    25
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FocusStartParams {
+    /// Timer mode: "pomo" (default) or "stopwatch".
+    #[serde(default = "default_mode")]
+    pub mode: String,
+    /// Pomodoro duration in whole minutes (default 25). Ignored for a stopwatch.
+    #[serde(default = "default_duration")]
+    pub duration_minutes: i64,
+    /// Optional ID of the task to focus on.
+    #[serde(default)]
+    pub task_id: Option<String>,
+}
+
+#[tool_router(router = focus_timers_router, vis = "pub(crate)")]
+impl TickTickServer {
+    #[tool(
+        description = "Start a live pomodoro or stopwatch, optionally linked to a task. Requires a v2 session token.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn focus_start(&self, Parameters(p): Parameters<FocusStartParams>) -> ToolResult {
+        run(move || {
+            let duration_minutes = match p.mode.as_str() {
+                "pomo" if (1..=i64::from(u32::MAX)).contains(&p.duration_minutes) => {
+                    Some(p.duration_minutes as u32)
+                }
+                "pomo" => {
+                    return Err(format!(
+                        "Invalid duration_minutes {}: expected 1 to {}.",
+                        p.duration_minutes,
+                        u32::MAX
+                    ));
+                }
+                "stopwatch" => None,
+                mode => {
+                    return Err(format!(
+                        "Invalid mode '{mode}': expected 'pomo' or 'stopwatch'."
+                    ));
+                }
+            };
+            util::focus_op(TimerAction::Start {
+                task_id: nonempty(p.task_id),
+                duration_minutes,
+            })
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Pause the current live focus timer. Requires a v2 session token.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn focus_pause(&self) -> ToolResult {
+        run(|| util::focus_op(TimerAction::Pause)).await
+    }
+
+    #[tool(
+        description = "Resume the paused focus timer. Requires a v2 session token.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn focus_resume(&self) -> ToolResult {
+        run(|| util::focus_op(TimerAction::Resume)).await
+    }
+
+    #[tool(
+        description = "Stop the current focus timer by dropping and exiting it. Requires a v2 session token.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn focus_stop(&self) -> ToolResult {
+        run(|| util::focus_op(TimerAction::Stop)).await
     }
 }
 

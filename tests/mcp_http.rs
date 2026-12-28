@@ -38,7 +38,11 @@ fn http_initialize_and_list_tools() {
     assert_eq!(list.status, 200, "{list:?}");
     let tools = list.json()["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert!(names.contains(&"add_task"), "{names:?}");
+    let add = tools.iter().find(|t| t["name"] == "add_task").unwrap();
+    assert_eq!(
+        add["inputSchema"]["properties"]["dry_run"]["type"],
+        "boolean"
+    );
     assert!(names.contains(&"list_projects"), "{names:?}");
 }
 

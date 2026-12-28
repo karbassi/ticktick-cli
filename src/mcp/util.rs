@@ -171,12 +171,22 @@ fn v1(method: &str, path: &str, body: Option<&Value>) -> Result<ureq::Response, 
     api::request(method, path, &token()?, body).map_err(v1_error)
 }
 
-fn v2(method: &str, path: &str, body: Option<&Value>) -> Result<ureq::Response, String> {
-    check_cancelled()?;
-    api::v2::v2_request(method, path, &session_token()?, body).map_err(|e| match *e {
+fn v2_error(e: Box<ureq::Error>) -> String {
+    match *e {
         ureq::Error::Status(401, _) => V2_UNAUTHORIZED.to_string(),
         e => api::v2::v2_request_failed(&e),
-    })
+    }
+}
+
+fn v2(method: &str, path: &str, body: Option<&Value>) -> Result<ureq::Response, String> {
+    check_cancelled()?;
+    api::v2::v2_request(method, path, &session_token()?, body).map_err(v2_error)
+}
+
+pub fn focus_op(action: api::focus::TimerAction) -> Result<Value, String> {
+    let ops = action.operations(|| v2_get("/timer"))?;
+    check_cancelled()?;
+    parse(api::focus::focus_request(&ops, &session_token()?).map_err(v2_error)?)
 }
 
 pub fn v1_get(path: &str) -> Result<Value, String> {
