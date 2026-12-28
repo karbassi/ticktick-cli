@@ -32,7 +32,9 @@ pub fn output_schemas() -> Map<String, Value> {
 
 pub fn router(extended: bool) -> ToolRouter<TickTickServer> {
     let mut router = routes();
-    if !extended {
+    if extended {
+        router += TickTickServer::task_batches_router();
+    } else {
         for route in router.map.values_mut() {
             let schema = Arc::make_mut(&mut route.attr.input_schema);
             if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {

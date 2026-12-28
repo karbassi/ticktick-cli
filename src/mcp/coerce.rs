@@ -47,6 +47,9 @@ fn item_schema(schema: &Value) -> Option<&Value> {
 fn coerce(schema: &Value, value: &mut Value) {
     let types = types(schema);
     if types.iter().any(|t| is_type(t, value)) {
+        if let (Value::Object(fields), Some(object)) = (&mut *value, schema.as_object()) {
+            coerce_arguments(object, fields);
+        }
         if let (Value::Array(items), Some(item)) = (&mut *value, item_schema(schema)) {
             for v in items {
                 coerce(item, v);
