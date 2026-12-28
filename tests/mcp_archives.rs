@@ -5,6 +5,25 @@ use httpmock::prelude::*;
 use serde_json::json;
 
 #[test]
+fn plain_list_projects_keeps_its_parameterless_schema_and_call() {
+    let server = MockServer::start();
+    let list = mock_projects(&server, json!([]));
+    let mut client = common::start(&server);
+    let tool = client
+        .list_tools()
+        .into_iter()
+        .find(|t| t["name"] == "list_projects")
+        .unwrap();
+    assert_eq!(
+        tool["inputSchema"],
+        json!({"type":"object", "properties":{}})
+    );
+    let result = client.result("tools/call", json!({"name":"list_projects"}));
+    assert_eq!(result["content"][0]["text"], "[]");
+    list.assert();
+}
+
+#[test]
 fn archived_filter_keeps_unknown_fields_and_does_not_affect_plain_lists() {
     let server = MockServer::start();
     mock_projects(
