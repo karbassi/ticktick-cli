@@ -18,6 +18,10 @@ fn move_resolves_all_projects_once_and_posts_one_array() {
         ]));
         then.status(204);
     });
+    let destination = server.mock(|when, then| {
+        when.method(GET).path(v1("/project/b/task/t1"));
+        then.status(500);
+    });
     let mut c = McpBuilder::new(&server).extended().start();
     let result = c
         .call_tool(
@@ -31,8 +35,48 @@ fn move_resolves_all_projects_once_and_posts_one_array() {
         .json();
     projects.assert();
     batch.assert();
+    destination.assert_calls(0);
     assert_eq!(result[1]["taskId"], "t2");
     assert_eq!(result[1]["toProjectId"], HEX_PROJECT);
+}
+
+#[test]
+fn optional_move_readback_preserves_extra_fields_and_tolerates_sync_delay() {
+    let server = MockServer::start();
+    let batch = server.mock(|when, then| {
+        when.method(POST).path(v1("/task/move"));
+        then.status(204);
+    });
+    let found = server.mock(|when, then| {
+        when.method(GET)
+            .path(v1(&format!("/project/{HEX_PROJECT}/task/a")));
+        then.status(200).json_body(json!({"id":"a","extra":"kept"}));
+    });
+    let lagging = server.mock(|when, then| {
+        when.method(GET).path(v1("/project/inbox123/task/b"));
+        then.status(404);
+    });
+    let mut c = McpBuilder::new(&server).extended().start();
+    let result = c
+        .call_tool(
+            "move_tasks",
+            json!({"fetch_tasks":true,"moves":[
+                {"task_id":"a","from_project":"inbox123","to_project":HEX_PROJECT},
+                {"task_id":"b","from_project":HEX_PROJECT,"to_project":"inbox123"}
+            ]}),
+        )
+        .ok()
+        .json();
+    assert_eq!(
+        result,
+        json!([
+            {"id":"a","status":"ok","data":{"id":"a","extra":"kept"}},
+            {"id":"b","status":"ok","data":{"id":"b","projectId":"inbox123"}}
+        ])
+    );
+    batch.assert();
+    found.assert();
+    lagging.assert();
 }
 
 #[test]
