@@ -111,7 +111,7 @@
               }
             ],
             "default": null,
-            "description": "Duration like \"1h\", \"30m\", \"1h30m\". Requires a start or due date with a time."
+            "description": "Duration like \"1h\", \"30m\", \"1h30m\". Supply one timed date (start or due)."
           },
           "priority": {
             "default": "none",
@@ -222,6 +222,11 @@
             ],
             "default": null,
             "description": "Reminder triggers, e.g. [\"TRIGGER:PT0S\"] (at due time) or\n[\"TRIGGER:-PT15M\"] (15 min before). Omit to get the default when the task\nhas a date: at the due time for timed tasks, 9am for all-day tasks. Pass\n[] for no reminder."
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the task body without creating it. Named projects and columns may require reads.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -379,6 +384,43 @@
             ],
             "default": null,
             "description": "Replace all reminders with these triggers, e.g. [\"TRIGGER:PT0S\"].\nPass [] to remove all reminders. Omit to leave reminders unchanged."
+          },
+          "clear_content": {
+            "default": false,
+            "description": "Remove the markdown content. Mutually exclusive with content.",
+            "type": "boolean"
+          },
+          "clear_desc": {
+            "default": false,
+            "description": "Remove the description. Mutually exclusive with desc.",
+            "type": "boolean"
+          },
+          "items": {
+            "default": null,
+            "description": "Replace the checklist with these unchecked items. Pass [] to remove all items.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "duration": {
+            "default": null,
+            "description": "Compute the due date from a timed start, e.g. \"30m\" or \"1h30m\". Omit due.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "all_day": {
+            "default": null,
+            "description": "Explicitly set whether the task is all-day.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
