@@ -16,7 +16,7 @@ mod tasks;
 
 use std::sync::Arc;
 
-use jiff::civil::Date;
+use jiff::{Span, Timestamp, civil::Date, tz::TimeZone};
 use rmcp::handler::server::router::tool::ToolRouter;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -33,12 +33,48 @@ pub fn output_schemas() -> Map<String, Value> {
     serde_json::from_str(OUTPUT_SCHEMAS).expect("output_schemas.json is a JSON object")
 }
 
+const CLI_COMPLETED_LIMIT: i64 = 50;
+const CLI_HABIT_AFTER: &str = "30 days ago";
+
+/// Apply CLI defaults before Serde fills in Python defaults. Clients may
+/// echo the relative date from tools/list even after the UTC date changes.
+pub(super) fn apply_query_defaults(name: &str, args: &mut Map<String, Value>) {
+    match name {
+        "list_tasks" => {
+            args.entry("limit").or_insert(CLI_COMPLETED_LIMIT.into());
+        }
+        "habit_log"
+            if args
+                .get("after")
+                .is_none_or(|value| value == CLI_HABIT_AFTER) =>
+        {
+            let today = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
+            args.insert(
+                "after".into(),
+                (today - Span::new().days(30)).to_string().into(),
+            );
+        }
+        _ => {}
+    }
+}
+
 pub fn router(extended: bool) -> ToolRouter<TickTickServer> {
     let mut router = routes();
     if extended {
         router += TickTickServer::calendar_query_router()
             + TickTickServer::focus_query_router()
             + TickTickServer::account_router();
+
+        let tasks = router.map.get_mut("list_tasks").expect("list_tasks route");
+        Arc::make_mut(&mut tasks.attr.input_schema)["properties"]["limit"]["default"] =
+            CLI_COMPLETED_LIMIT.into();
+        let habits = router.map.get_mut("habit_log").expect("habit_log route");
+        let after = &mut Arc::make_mut(&mut habits.attr.input_schema)["properties"]["after"];
+        after["default"] = CLI_HABIT_AFTER.into();
+        after["description"] = format!(
+            "Return check-ins after '{CLI_HABIT_AFTER}' (UTC), 'today', 'yesterday', or YYYY-MM-DD."
+        )
+        .into();
     } else {
         for route in router.map.values_mut() {
             let schema = Arc::make_mut(&mut route.attr.input_schema);
