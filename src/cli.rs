@@ -2,6 +2,8 @@ use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::CompleteEnv;
 use serde::Serialize;
 
+use crate::api::focus::TimerAction;
+
 /// Task priority level
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Priority {
@@ -2226,6 +2228,12 @@ fn account_timezone() -> Option<String> {
 // Main dispatch
 // ---------------------------------------------------------------------------
 
+fn run_timer(action: TimerAction) -> Result<(), String> {
+    let result = crate::api::focus::focus_op(action)?;
+    crate::output::success(&result);
+    Ok(())
+}
+
 pub fn run() -> Result<(), String> {
     CompleteEnv::with_factory(Cli::command).complete();
 
@@ -3477,91 +3485,16 @@ pub fn run() -> Result<(), String> {
                 task,
                 mode,
                 duration,
-            } => {
-                let session_id = crate::api::focus::generate_id();
-                let now = crate::api::focus::now_iso();
-
-                let (focus_type, duration_ms) = match mode {
-                    FocusMode::Pomo => (0, (duration as i64) * 60 * 1000),
-                    FocusMode::Stopwatch => (1, 0),
-                };
-
-                let mut op = serde_json::json!({
-                    "op": "start",
-                    "sid": session_id,
-                    "type": focus_type,
-                    "startTime": now,
-                });
-
-                if focus_type == 0 {
-                    op["duration"] = serde_json::json!(duration_ms);
-                }
-
-                if let Some(ref tid) = task {
-                    op["taskId"] = serde_json::json!(tid);
-                }
-
-                let result = crate::api::focus::focus_op(&[op])?;
-                crate::output::success(&result);
-                Ok(())
-            }
-            FocusCommands::Pause => {
-                let status = crate::api::focus::get_timer_status()?;
-                let sid = status["sid"]
-                    .as_str()
-                    .ok_or("no active focus session found")?;
-
-                let now = crate::api::focus::now_iso();
-                let op = serde_json::json!({
-                    "op": "pause",
-                    "sid": sid,
-                    "pauseTime": now,
-                });
-
-                let result = crate::api::focus::focus_op(&[op])?;
-                crate::output::success(&result);
-                Ok(())
-            }
-            FocusCommands::Resume => {
-                let status = crate::api::focus::get_timer_status()?;
-                let sid = status["sid"]
-                    .as_str()
-                    .ok_or("no active focus session found")?;
-
-                let now = crate::api::focus::now_iso();
-                let op = serde_json::json!({
-                    "op": "resume",
-                    "sid": sid,
-                    "resumeTime": now,
-                });
-
-                let result = crate::api::focus::focus_op(&[op])?;
-                crate::output::success(&result);
-                Ok(())
-            }
-            FocusCommands::Stop => {
-                let status = crate::api::focus::get_timer_status()?;
-                let sid = status["sid"]
-                    .as_str()
-                    .ok_or("no active focus session found")?;
-
-                let now = crate::api::focus::now_iso();
-                let ops = vec![
-                    serde_json::json!({
-                        "op": "drop",
-                        "sid": sid,
-                        "endTime": now,
-                    }),
-                    serde_json::json!({
-                        "op": "exit",
-                        "sid": sid,
-                    }),
-                ];
-
-                let result = crate::api::focus::focus_op(&ops)?;
-                crate::output::success(&result);
-                Ok(())
-            }
+            } => run_timer(TimerAction::Start {
+                task_id: task,
+                duration_minutes: match mode {
+                    FocusMode::Pomo => Some(duration),
+                    FocusMode::Stopwatch => None,
+                },
+            }),
+            FocusCommands::Pause => run_timer(TimerAction::Pause),
+            FocusCommands::Resume => run_timer(TimerAction::Resume),
+            FocusCommands::Stop => run_timer(TimerAction::Stop),
         },
         Commands::Profile => {
             let mut profile = crate::api::v2::get_profile()?;
