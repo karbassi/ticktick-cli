@@ -76,7 +76,7 @@ pub struct AddTaskParams {
     /// Start date. Same format as due. If duration is set, defaults to due.
     #[serde(default)]
     pub start: Option<String>,
-    /// Duration like "1h", "30m", "1h30m". Requires a start or due date with a time.
+    /// Duration like "1h", "30m", "1h30m". Supply one timed date (start or due).
     #[serde(default)]
     pub duration: Option<String>,
     /// Priority level: "none" (default), "low", "medium", "high".
@@ -288,7 +288,22 @@ fn project_tasks(ids: &[String]) -> Vec<Value> {
     per_project.concat()
 }
 
-fn add_task(p: AddTaskParams) -> Result<Value, String> {
+// The CLI considers both dates. Python prefers due on creation and only checks due on edit.
+fn cli_all_day(explicit: Option<bool>, due: Option<bool>, start: Option<bool>) -> Option<bool> {
+    explicit.or(match (due, start) {
+        (Some(due), Some(start)) => Some(due && start),
+        _ => due.or(start),
+    })
+}
+
+fn add_task(p: AddTaskParams, extended: bool) -> Result<Value, String> {
+    let due = nonempty(p.due);
+    let start = nonempty(p.start);
+    let duration = nonempty(p.duration);
+    if extended && duration.is_some() && due.is_some() && start.is_some() {
+        return Err("duration requires either start or due, not both".to_string());
+    }
+
     let mut fields = TaskFields {
         title: Some(p.title),
         ..Default::default()
@@ -329,8 +344,6 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
     fields.items = p.items.filter(|i| !i.is_empty()).map(checklist_items);
 
     let tz = timezone(p.timezone)?;
-    let due = nonempty(p.due);
-    let start = nonempty(p.start);
     let zone = if due.is_some() || start.is_some() {
         util::zone(tz.as_deref())?
     } else {
@@ -347,11 +360,17 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
     if let Some(ref s) = parsed_start {
         fields.start_date = Some(set(s)?);
     }
-    if let Some(date) = parsed_due.as_ref().or(parsed_start.as_ref()) {
+    if extended {
+        fields.is_all_day = cli_all_day(
+            p.all_day,
+            parsed_due.as_ref().map(ParsedDateTime::is_all_day),
+            parsed_start.as_ref().map(ParsedDateTime::is_all_day),
+        );
+    } else if let Some(date) = parsed_due.as_ref().or(parsed_start.as_ref()) {
         fields.is_all_day = Some(p.all_day.unwrap_or(date.is_all_day()));
     }
 
-    if let Some(duration) = nonempty(p.duration) {
+    if let Some(duration) = duration {
         let dur = parse_duration(&duration)?;
         let Some(base) = parsed_start.as_ref().or(parsed_due.as_ref()) else {
             return Err("Duration requires a start or due date with a time component".to_string());
@@ -408,7 +427,7 @@ fn text_edit(
     }
 }
 
-fn edit_task(p: EditTaskParams) -> Result<Value, String> {
+fn edit_task(p: EditTaskParams, extended: bool) -> Result<Value, String> {
     if p.duration.is_some() && (p.due.is_some() || p.clear_due || p.clear_start) {
         return Err("duration conflicts with due, clear_due or clear_start".to_string());
     }
@@ -422,16 +441,17 @@ fn edit_task(p: EditTaskParams) -> Result<Value, String> {
         priority: p.priority.as_deref().map(priority_value).transpose()?,
         reminders: p.reminders,
         time_zone: timezone(p.timezone)?,
-        is_all_day: p.all_day,
         ..Default::default()
     };
+    let mut due_all_day = None;
+    let mut start_all_day = None;
     if p.clear_due {
         fields.due_date = Some(DateField::Clear);
     } else if let Some(due) = nonempty(p.due) {
         let zone = util::zone(fields.time_zone.as_deref())?;
         let parsed = parse_datetime_in(&due, &zone)?;
         fields.due_date = Some(DateField::Set(parsed.to_api_string_in(&zone)?));
-        fields.is_all_day.get_or_insert(parsed.is_all_day());
+        due_all_day = Some(parsed.is_all_day());
     }
     if p.clear_start {
         fields.start_date = Some(DateField::Clear);
@@ -439,14 +459,19 @@ fn edit_task(p: EditTaskParams) -> Result<Value, String> {
         let zone = util::zone(fields.time_zone.as_deref())?;
         let parsed = parse_datetime_in(&start, &zone)?;
         fields.start_date = Some(DateField::Set(parsed.to_api_string_in(&zone)?));
+        start_all_day = Some(parsed.is_all_day());
         if let Some(duration) = p.duration {
             let end = parsed.add_duration(&parse_duration(&duration)?)?;
             fields.due_date = Some(DateField::Set(end.to_api_string_in(&zone)?));
-            fields.is_all_day.get_or_insert(false);
         }
     } else if p.duration.is_some() {
         return Err("duration requires start with a time (YYYY-MM-DDTHH:MM)".to_string());
     }
+    fields.is_all_day = if extended {
+        cli_all_day(p.all_day, due_all_day, start_all_day)
+    } else {
+        due_all_day
+    };
 
     // Resolving an uncached inbox can create a probe task, so validate first.
     let pid = resolve_project_id(&p.project)?;
@@ -553,7 +578,8 @@ impl TickTickServer {
         )
     )]
     async fn add_task(&self, Parameters(p): Parameters<AddTaskParams>) -> ToolResult {
-        run(move || add_task(p)).await
+        let extended = self.extended;
+        run(move || add_task(p, extended)).await
     }
 
     #[tool(
@@ -566,7 +592,8 @@ impl TickTickServer {
         )
     )]
     async fn edit_task(&self, Parameters(p): Parameters<EditTaskParams>) -> ToolResult {
-        run(move || edit_task(p)).await
+        let extended = self.extended;
+        run(move || edit_task(p, extended)).await
     }
 
     #[tool(
