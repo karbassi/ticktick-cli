@@ -559,7 +559,7 @@ impl TickTickServer {
     }
 
     #[tool(
-        description = "Permanently delete a task.\n\nThis action cannot be undone.",
+        description = "Delete a task. An ID lookup can still return a deleted task. Check the active list or trash to verify removal.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

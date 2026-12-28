@@ -232,7 +232,7 @@ impl TickTickServer {
     }
 
     #[tool(
-        description = "Permanently delete several tasks from one project. Check per-ID results before retrying.",
+        description = "Delete several tasks from one project. Check per-ID results before retrying. Deleted tasks may still appear in the trash.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
