@@ -196,6 +196,19 @@ pub fn get_status() -> Result<serde_json::Value, String> {
         .map_err(|e| format!("failed to parse status response: {e}"))
 }
 
+/// Fill in status fields without overwriting values from the profile.
+pub(crate) fn merge_profile_status(
+    mut profile: serde_json::Value,
+    status: serde_json::Value,
+) -> serde_json::Value {
+    if let (Some(fields), serde_json::Value::Object(status)) = (profile.as_object_mut(), status) {
+        for (key, value) in status {
+            fields.entry(key).or_insert(value);
+        }
+    }
+    profile
+}
+
 /// Get user preference settings.
 pub fn get_settings() -> Result<serde_json::Value, String> {
     let token = get_session_token()?;

@@ -3564,16 +3564,10 @@ pub fn run() -> Result<(), String> {
             }
         },
         Commands::Profile => {
-            let mut profile = crate::api::v2::get_profile()?;
-            let status = crate::api::v2::get_status()?;
-            // Merge status into profile object
-            if let (Some(profile_obj), Some(status_obj)) =
-                (profile.as_object_mut(), status.as_object())
-            {
-                for (k, v) in status_obj {
-                    profile_obj.entry(k.clone()).or_insert(v.clone());
-                }
-            }
+            let profile = crate::api::v2::merge_profile_status(
+                crate::api::v2::get_profile()?,
+                crate::api::v2::get_status()?,
+            );
             crate::output::success(&profile);
             Ok(())
         }
