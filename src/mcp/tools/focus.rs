@@ -54,6 +54,36 @@ pub struct FocusSaveParams {
     pub project_id: Option<String>,
 }
 
+#[tool_router(router = focus_query_router, vis = "pub(crate)")]
+impl TickTickServer {
+    #[tool(
+        description = "Query focus sessions from 30 days ago through now by default. A supplied start date begins at UTC midnight and a supplied end date includes the whole UTC day. Requires a v1 access token.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn query_focus_log(&self, Parameters(p): Parameters<super::QueryDates>) -> ToolResult {
+        run(move || {
+            let (from, to) = p.parse()?;
+            let now = Timestamp::now().as_second() * 1_000;
+            let start = from
+                .map(midnight_ms)
+                .transpose()?
+                .unwrap_or(now - 30 * MS_PER_DAY);
+            // The CLI sends next midnight, while focus_log sends 23:59:59.999.
+            let end = to
+                .map(midnight_ms)
+                .transpose()?
+                .map_or(now, |ms| ms + MS_PER_DAY);
+            v1_focus_records(start, end)
+        })
+        .await
+    }
+}
+
 #[tool_router(router = focus_router, vis = "pub(crate)")]
 impl TickTickServer {
     #[tool(
@@ -254,6 +284,10 @@ fn date_to_epoch_ms(input: &str) -> Result<i64, String> {
         "yesterday" => today()?.yesterday().map_err(|e| e.to_string())?,
         _ => parse_date(&s).ok_or_else(|| format!("Invalid date '{input}'"))??,
     };
+    midnight_ms(date)
+}
+
+fn midnight_ms(date: Date) -> Result<i64, String> {
     let midnight = TimeZone::UTC
         .to_timestamp(date.to_datetime(Time::midnight()))
         .map_err(|e| e.to_string())?;
@@ -262,7 +296,7 @@ fn date_to_epoch_ms(input: &str) -> Result<i64, String> {
 
 /// `YYYY-MM-DD`: None if malformed, else Python `date(y, m, d)` validation
 /// with its error messages.
-fn parse_date(s: &str) -> Option<Result<Date, String>> {
+pub(super) fn parse_date(s: &str) -> Option<Result<Date, String>> {
     let b = s.as_bytes();
     if b.len() != 10 || !s.is_ascii() || b[4] != b'-' || b[7] != b'-' {
         return None;

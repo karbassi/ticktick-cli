@@ -218,8 +218,8 @@ Examples:
     /// Run an MCP server exposing TickTick tools and resources
     ///
     /// Serves the Model Context Protocol over stdio (default) or streamable
-    /// HTTP at /mcp. Tool names and parameters match the Python ticktick-mcp
-    /// server, so it is a drop-in replacement.
+    /// HTTP at /mcp. Callers can use the Python ticktick-mcp tool names
+    /// and preview a task with add_task before creating it.
     ///
     /// Auth comes from TICKTICK_ACCESS_TOKEN (or the stored login) and, for
     /// v2 tools, TICKTICK_V2_SESSION_TOKEN; no config file is needed.
@@ -3560,16 +3560,10 @@ pub fn run() -> Result<(), String> {
             }
         },
         Commands::Profile => {
-            let mut profile = crate::api::v2::get_profile()?;
-            let status = crate::api::v2::get_status()?;
-            // Merge status into profile object
-            if let (Some(profile_obj), Some(status_obj)) =
-                (profile.as_object_mut(), status.as_object())
-            {
-                for (k, v) in status_obj {
-                    profile_obj.entry(k.clone()).or_insert(v.clone());
-                }
-            }
+            let profile = crate::api::v2::merge_profile_status(
+                crate::api::v2::get_profile()?,
+                crate::api::v2::get_status()?,
+            );
             crate::output::success(&profile);
             Ok(())
         }

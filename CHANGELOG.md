@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `add_task` accepts `dry_run: true` to preview a task without writing, even for an uncached Inbox. This works over stdio and HTTP.
+- Query events and focus logs with optional CLI-style date bounds and read the account profile and settings as tools. Completed tasks across all projects default to 50 results and habit history starts 30 days ago in UTC.
+
 ## [1.0.0-rc.7]
 
 ### Added

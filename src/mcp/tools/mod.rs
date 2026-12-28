@@ -16,7 +16,10 @@ mod tasks;
 
 use std::sync::Arc;
 
+use jiff::civil::Date;
 use rmcp::handler::server::router::tool::ToolRouter;
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::TickTickServer;
@@ -72,13 +75,41 @@ fn routes() -> ToolRouter<TickTickServer> {
         + TickTickServer::projects_router()
         + TickTickServer::tags_router()
         + TickTickServer::sync_router()
+        + TickTickServer::account_router()
         + TickTickServer::calendar_router()
+        + TickTickServer::calendar_query_router()
         + TickTickServer::columns_router()
         + TickTickServer::comments_router()
         + TickTickServer::countdowns_router()
         + TickTickServer::filters_router()
         + TickTickServer::focus_router()
+        + TickTickServer::focus_query_router()
         + TickTickServer::folders_router()
         + TickTickServer::habits_router()
         + TickTickServer::search_router()
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct QueryDates {
+    /// Start date in UTC (YYYY-MM-DD).
+    #[serde(default)]
+    from_date: Option<String>,
+    /// End date in UTC (YYYY-MM-DD).
+    #[serde(default)]
+    to_date: Option<String>,
+}
+
+impl QueryDates {
+    fn parse(self) -> Result<(Option<Date>, Option<Date>), String> {
+        let date = |field: &str, value: String| {
+            focus::parse_date(&value)
+                .and_then(Result::ok)
+                .ok_or_else(|| format!("Invalid {field} '{value}': expected YYYY-MM-DD"))
+        };
+        Ok((
+            self.from_date.map(|s| date("from_date", s)).transpose()?,
+            self.to_date.map(|s| date("to_date", s)).transpose()?,
+        ))
+    }
 }

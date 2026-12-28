@@ -20,3 +20,38 @@ impl TickTickServer {
         run(|| util::v2_get("/batch/check/0")).await
     }
 }
+
+#[tool_router(router = account_router, vis = "pub(crate)")]
+impl TickTickServer {
+    #[tool(
+        description = "Get the account profile with subscription and status fields. Profile fields take precedence. Requires a v2 session token.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_profile(&self) -> ToolResult {
+        run(|| {
+            Ok(crate::api::v2::merge_profile_status(
+                util::v2_get("/user/profile")?,
+                util::v2_get("/user/status")?,
+            ))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Get account preferences including web settings. Requires a v2 session token.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn get_settings(&self) -> ToolResult {
+        run(|| util::v2_get("/user/preferences/settings?includeWeb=true")).await
+    }
+}
