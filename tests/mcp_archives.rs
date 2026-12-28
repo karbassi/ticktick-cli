@@ -124,6 +124,12 @@ fn invalid_targets_do_not_trigger_an_inbox_probe_or_any_writes() {
             "archive_projects",
             json!({"projects": [HEX_PROJECT, "Inbox"]}),
         ),
+        (
+            "archive_projects",
+            json!({"projects": [HEX_PROJECT, "inbox123"]}),
+        ),
+        ("unarchive_projects", json!({"projects": ["  InBoX42 "]})),
+        ("archive_projects", json!({"projects": [" Inbox "]})),
         ("unarchive_projects", json!({"projects": []})),
         ("unarchive_habits", json!({"habits": [" "]})),
     ] {
@@ -131,6 +137,25 @@ fn invalid_targets_do_not_trigger_an_inbox_probe_or_any_writes() {
         assert!(result.is_error, "{tool}: {}", result.text);
     }
     any.assert_calls(0);
+}
+
+#[test]
+fn projects_starting_with_inbox_are_still_resolved_by_name() {
+    let server = MockServer::start();
+    mock_projects(&server, json!([{"id": "p1", "name": "Inbox123 notes"}]));
+    let post = server.mock(|when, then| {
+        when.method(POST)
+            .path(v1("/project/p1"))
+            .json_body(json!({"id": "p1", "closed": true}));
+        then.status(200)
+            .json_body(json!({"id": "p1", "closed": true}));
+    });
+    McpBuilder::new(&server)
+        .extended()
+        .start()
+        .call_tool("archive_projects", json!({"projects": ["Inbox123 notes"]}))
+        .ok();
+    post.assert();
 }
 
 #[test]
