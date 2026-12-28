@@ -30,6 +30,10 @@ pub struct EditTasksParams {
 pub struct MoveTasksParams {
     /// One source and destination per task.
     pub moves: Vec<MoveTaskParams>,
+    /// Fetch each task from its destination after moving it, as the CLI does.
+    /// Off by default so a batch of IDs uses only one request.
+    #[serde(default)]
+    pub fetch_tasks: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -101,7 +105,8 @@ fn per_task<T>(
     }
 }
 
-fn move_tasks(moves: Vec<MoveTaskParams>) -> Result<Value, String> {
+fn move_tasks(p: MoveTasksParams) -> Result<Value, String> {
+    let moves = p.moves;
     check_ids(moves.iter().map(|m| m.task_id.as_str()))?;
     let projects: Vec<_> = moves
         .iter()
@@ -128,10 +133,21 @@ fn move_tasks(moves: Vec<MoveTaskParams>) -> Result<Value, String> {
     {
         return Err(result.to_string());
     }
-    if result.is_null() {
-        return Ok(body);
+    if !p.fetch_tasks {
+        return Ok(if result.is_null() { body } else { result });
     }
-    Ok(result)
+
+    // A successful move may take time to show up at the destination.
+    // As in the CLI, a failed read is not a reason to repeat the move.
+    per_task(
+        moves,
+        |m| &m.task_id,
+        |m| {
+            let path = format!("/project/{}/task/{}", m.to_project_id, m.task_id);
+            Ok(util::v1_get(&path)
+                .unwrap_or_else(|_| json!({"id":m.task_id, "projectId":m.to_project_id})))
+        },
+    )
 }
 
 fn change_parents(
@@ -212,7 +228,7 @@ impl TickTickServer {
         )
     )]
     async fn move_tasks(&self, Parameters(p): Parameters<MoveTasksParams>) -> ToolResult {
-        run(move || move_tasks(p.moves)).await
+        run(move || move_tasks(p)).await
     }
 
     #[tool(
