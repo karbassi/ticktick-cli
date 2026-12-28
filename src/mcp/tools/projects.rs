@@ -256,7 +256,11 @@ fn set_projects_closed(projects: &[String], closed: bool) -> Result<Value, Strin
         return Err("projects must contain one or more non-empty names or IDs".to_string());
     }
     // The Inbox has no project record and resolving it may create a probe task.
-    if projects.iter().any(|p| p.eq_ignore_ascii_case("inbox")) {
+    if projects.iter().any(|p| {
+        p.trim()
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .eq_ignore_ascii_case("inbox")
+    }) {
         return Err("the Inbox cannot be archived or unarchived".to_string());
     }
 
