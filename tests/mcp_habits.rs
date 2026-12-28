@@ -92,6 +92,54 @@ fn add_numeric_with_all_fields_resolves_section() {
 }
 
 #[test]
+fn habit_writes_skip_the_section_lookup_for_ids() {
+    let server = MockServer::start();
+    let secs = mock_sections(&server);
+    let id = "0123456789abcdef01234567";
+    let add = mock_post(
+        &server,
+        "/habits/batch",
+        json!({"add": [{"name": "Run", "type": "Real", "sectionId": id}]}),
+        json!({}),
+    );
+    mock_habits(&server);
+    let edit = mock_post(
+        &server,
+        "/habits/batch",
+        json!({"update": [{
+            "id": "h2", "name": "Read", "etag": "e2", "type": "Numeric",
+            "goal": 30, "unit": "pages", "sectionId": id
+        }]}),
+        json!({}),
+    );
+    let mut client = start(&server);
+    let create = json!({"name": "Run", "habit_type": "Real", "section": id});
+    let update = json!({"habit": "Read", "section": id});
+    client.call_tool("add_habit", create).ok();
+    client.call_tool("edit_habit", update).ok();
+    secs.assert_calls(0);
+    add.assert();
+    edit.assert();
+}
+
+#[test]
+fn habit_writes_still_resolve_section_names() {
+    let server = MockServer::start();
+    let secs = mock_sections(&server);
+    let post = mock_post(
+        &server,
+        "/habits/batch",
+        json!({"add": [{"name": "Run", "type": "Boolean", "sectionId": "s1"}]}),
+        json!({}),
+    );
+    start(&server)
+        .call_tool("add_habit", json!({"name": "Run", "section": "morn"}))
+        .ok();
+    secs.assert();
+    post.assert();
+}
+
+#[test]
 fn add_habit_empty_section_is_ignored() {
     let server = MockServer::start();
     let post = mock_post(

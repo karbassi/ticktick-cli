@@ -222,6 +222,11 @@
             ],
             "default": null,
             "description": "Reminder triggers, e.g. [\"TRIGGER:PT0S\"] (at due time) or\n[\"TRIGGER:-PT15M\"] (15 min before). Omit to get the default when the task\nhas a date: at the due time for timed tasks, 9am for all-day tasks. Pass\n[] for no reminder."
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the task body without creating it. Named projects and columns may require reads.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -669,7 +674,13 @@
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
-        "properties": {}
+        "properties": {
+          "archived": {
+            "default": false,
+            "description": "Return only archived projects. Omit or pass false to include all projects.",
+            "type": "boolean"
+          }
+        }
       }
     },
     {
@@ -834,6 +845,14 @@
             "default": false,
             "type": "boolean",
             "description": "Set to true to remove the project from its folder."
+          },
+          "kind": {
+            "default": null,
+            "description": "New project kind (e.g. \"TASK\", \"NOTE\").",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1307,7 +1326,7 @@
           "habit_type": {
             "default": "Boolean",
             "type": "string",
-            "description": "\"Boolean\" for yes/no, \"Numeric\" for tracked values. Default: \"Boolean\"."
+            "description": "\"Boolean\" (default) for yes/no, \"Real\" (CLI) or \"Numeric\" (Python) for tracked values."
           },
           "goal": {
             "anyOf": [
@@ -1548,7 +1567,7 @@
               "type": "string"
             },
             "type": "array",
-            "description": "List of habit names or IDs to archive. Supports fuzzy matching."
+            "description": "List of habit names or IDs. Supports fuzzy matching."
           }
         },
         "required": [
@@ -2015,6 +2034,66 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      }
+    },
+    {
+      "name": "archive_projects",
+      "description": "Archive one or more projects without deleting their tasks.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "description": "One or more project names or IDs. Supports fuzzy matching.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ]
+      }
+    },
+    {
+      "name": "unarchive_projects",
+      "description": "Restore one or more archived projects to the active list.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "description": "One or more project names or IDs. Supports fuzzy matching.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ]
+      }
+    },
+    {
+      "name": "unarchive_habits",
+      "description": "Restore one or more archived habits to active status. Requires a v2 session token.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "habits": {
+            "description": "List of habit names or IDs. Supports fuzzy matching.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "habits"
+        ]
       }
     }
   ],

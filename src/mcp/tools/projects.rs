@@ -4,11 +4,26 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::api::project::{self, ProjectFields};
 use crate::mcp::TickTickServer;
 use crate::mcp::util::{self, ToolResult, nonempty, resolve_folder_id, resolve_project_id, run};
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListProjectsParams {
+    /// Return only archived projects. Omit or pass false to include all projects.
+    #[serde(default)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArchiveProjectsParams {
+    /// One or more project names or IDs. Supports fuzzy matching.
+    pub projects: Vec<String>,
+}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +65,9 @@ pub struct EditProjectParams {
     /// New view mode: "list", "kanban", "timeline".
     #[serde(default)]
     pub view_mode: Option<String>,
+    /// New project kind (e.g. "TASK", "NOTE").
+    #[serde(default)]
+    pub kind: Option<String>,
     /// Move project to this folder (name or ID).
     #[serde(default)]
     pub folder: Option<String>,
@@ -69,8 +87,17 @@ impl TickTickServer {
             open_world_hint = false
         )
     )]
-    async fn list_projects(&self) -> ToolResult {
-        run(|| util::v1_get("/project")).await
+    async fn list_projects(&self, Parameters(p): Parameters<ListProjectsParams>) -> ToolResult {
+        run(move || {
+            let mut projects = util::v1_get("/project")?;
+            if p.archived
+                && let Some(items) = projects.as_array_mut()
+            {
+                items.retain(|item| item["closed"] == true);
+            }
+            Ok(projects)
+        })
+        .await
     }
 
     #[tool(
@@ -169,7 +196,7 @@ impl TickTickServer {
                 name: p.name,
                 color: p.color,
                 view_mode: p.view_mode,
-                kind: None,
+                kind: p.kind,
                 group_id,
                 closed: None,
             };
@@ -219,5 +246,73 @@ impl TickTickServer {
             Ok(format!("Project {} deleted", p.project))
         })
         .await
+    }
+}
+
+fn set_projects_closed(projects: &[String], closed: bool) -> Result<Value, String> {
+    if projects.is_empty() || projects.iter().any(|p| p.trim().is_empty()) {
+        return Err("projects must contain one or more non-empty names or IDs".to_string());
+    }
+    // The Inbox has no project record and resolving it may create a probe task.
+    if projects.iter().any(|p| {
+        p.trim()
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .eq_ignore_ascii_case("inbox")
+    }) {
+        return Err("the Inbox cannot be archived or unarchived".to_string());
+    }
+
+    let ids = util::resolve_project_ids(projects)?;
+    let targets: Vec<_> = projects.iter().zip(ids).collect();
+    let fields = ProjectFields {
+        closed: Some(closed),
+        ..Default::default()
+    };
+    let updated = util::each(
+        &targets,
+        if closed { "Archived" } else { "Unarchived" },
+        "project(s)",
+        |(name, _)| (*name).clone(),
+        |(_, id)| {
+            let mut body = json!({ "id": id });
+            fields.apply_to(&mut body);
+            util::v1_post(&format!("/project/{id}"), &body)
+        },
+    )?;
+    Ok(Value::Array(updated))
+}
+
+#[tool_router(router = project_archives_router, vis = "pub(crate)")]
+impl TickTickServer {
+    #[tool(
+        description = "Archive one or more projects without deleting their tasks.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn archive_projects(
+        &self,
+        Parameters(p): Parameters<ArchiveProjectsParams>,
+    ) -> ToolResult {
+        run(move || set_projects_closed(&p.projects, true)).await
+    }
+
+    #[tool(
+        description = "Restore one or more archived projects to the active list.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn unarchive_projects(
+        &self,
+        Parameters(p): Parameters<ArchiveProjectsParams>,
+    ) -> ToolResult {
+        run(move || set_projects_closed(&p.projects, false)).await
     }
 }
