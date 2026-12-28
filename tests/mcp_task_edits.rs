@@ -29,7 +29,7 @@ fn duration_crosses_midnight_in_the_requested_zone_without_adding_reminders() {
 }
 
 #[test]
-fn explicit_all_day_overrides_date_inference_and_can_change_independently() {
+fn extended_edits_infer_all_day_from_start_unless_explicitly_overridden() {
     let server = MockServer::start();
     let mut c = McpBuilder::new(&server).extended().start();
     for (id, patch, expected) in [
@@ -41,6 +41,20 @@ fn explicit_all_day_overrides_date_inference_and_can_change_independently() {
             }),
         ),
         ("alone", json!({"all_day":false}), json!({"isAllDay":false})),
+        (
+            "date",
+            json!({"start":"2027-01-01"}),
+            json!({
+                "startDate":"2027-01-01T00:00:00.000-0600","isAllDay":true
+            }),
+        ),
+        (
+            "start",
+            json!({"start":"2027-01-01T13:00"}),
+            json!({
+                "startDate":"2027-01-01T13:00:00.000-0600","isAllDay":false
+            }),
+        ),
     ] {
         let mut body = expected;
         body["taskId"] = json!(id);
@@ -131,5 +145,119 @@ fn invalid_edits_fail_before_an_inbox_probe() {
         let res = c.call_tool("edit_task", args);
         assert!(res.is_error && res.text.contains(field), "{}", res.text);
     }
+    api.assert_calls(0);
+}
+
+#[test]
+fn mixed_dates_use_the_timed_start_only_in_extended_mode() {
+    for (extended, all_day, reminder) in [
+        (false, true, "TRIGGER:P0DT9H0M0S"),
+        (true, false, "TRIGGER:PT0S"),
+    ] {
+        let server = MockServer::start();
+        let mut c = if extended {
+            McpBuilder::new(&server).extended().start()
+        } else {
+            common::start(&server)
+        };
+        let create = server.mock(|when, then| {
+            when.method(POST).path(v1("/task")).json_body(json!({
+                "title":"Plan", "startDate":"2027-01-01T11:00:00.000-0600",
+                "dueDate":"2027-01-02T00:00:00.000-0600",
+                "isAllDay":all_day, "reminders":[reminder]
+            }));
+            then.status(200).json_body(json!({"id":"t1"}));
+        });
+        let edit = server.mock(|when, then| {
+            when.method(POST).path(v1("/task/t1")).json_body(json!({
+                "taskId":"t1", "projectId":HEX_PROJECT,
+                "startDate":"2027-01-01T11:00:00.000-0600",
+                "dueDate":"2027-01-02T00:00:00.000-0600", "isAllDay":all_day
+            }));
+            then.status(200).json_body(json!({"id":"t1"}));
+        });
+        c.call_tool(
+            "add_task",
+            json!({
+                "title":"Plan", "start":"2027-01-01T11:00", "due":"2027-01-02"
+            }),
+        )
+        .ok();
+        c.call_tool(
+            "edit_task",
+            json!({
+                "task_id":"t1", "project":HEX_PROJECT,
+                "start":"2027-01-01T11:00", "due":"2027-01-02"
+            }),
+        )
+        .ok();
+        create.assert();
+        edit.assert();
+    }
+}
+
+#[test]
+fn extended_creation_keeps_an_explicit_all_day_without_adding_a_reminder() {
+    let server = MockServer::start();
+    let create = server.mock(|when, then| {
+        when.method(POST)
+            .path(v1("/task"))
+            .json_body(json!({"title":"Plan"}));
+        then.status(200).json_body(json!({"id":"t1"}));
+    });
+    let mut legacy = common::start(&server);
+    legacy
+        .call_tool("add_task", json!({"title":"Plan","all_day":true}))
+        .ok();
+    create.assert();
+    let mut c = McpBuilder::new(&server).extended().start();
+    for all_day in [true, false] {
+        let preview = c
+            .call_tool(
+                "add_task",
+                json!({
+                    "title":"Plan","all_day":all_day,"dry_run":true
+                }),
+            )
+            .ok()
+            .json();
+        assert_eq!(
+            preview,
+            json!({"title":"Plan","isAllDay":all_day,"dryRun":true})
+        );
+    }
+}
+
+#[test]
+fn extended_creation_rejects_duration_with_both_dates_before_inbox_resolution() {
+    let server = MockServer::start();
+    let api = server.mock(|when, then| {
+        when.any_request();
+        then.status(500);
+    });
+    let mut c = McpBuilder::new(&server).extended().start();
+    let error = c.call_tool(
+        "add_task",
+        json!({
+            "project":"inbox", "title":"Plan", "start":"2027-01-01T09:00",
+            "due":"2027-01-01T10:00", "duration":"30m"
+        }),
+    );
+    assert!(
+        error.is_error && error.text.contains("duration"),
+        "{}",
+        error.text
+    );
+    let preview = c
+        .call_tool(
+            "add_task",
+            json!({
+                "title":"Plan","due":"2027-01-01T09:00","duration":"30m","dry_run":true
+            }),
+        )
+        .ok()
+        .json();
+    assert_eq!(preview["startDate"], "2027-01-01T09:00:00.000-0600");
+    assert_eq!(preview["dueDate"], "2027-01-01T09:30:00.000-0600");
     api.assert_calls(0);
 }
