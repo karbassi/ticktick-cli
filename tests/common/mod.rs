@@ -84,6 +84,7 @@ pub fn write_config(dir: &Path, config: &Value) {
 }
 
 pub struct McpBuilder {
+    extended: bool,
     dir: tempfile::TempDir,
     envs: Vec<(String, String)>,
 }
@@ -92,6 +93,7 @@ impl McpBuilder {
     pub fn new(server: &MockServer) -> Self {
         Self {
             dir: tempfile::tempdir().unwrap(),
+            extended: false,
             envs: vec![
                 ("TICKTICK_ACCESS_TOKEN".into(), ACCESS_TOKEN.into()),
                 ("TICKTICK_V2_SESSION_TOKEN".into(), SESSION_TOKEN.into()),
@@ -100,6 +102,11 @@ impl McpBuilder {
                 ("TICKTICK_MS_BASE".into(), server.url("/ms")),
             ],
         }
+    }
+
+    pub fn extended(mut self) -> Self {
+        self.extended = true;
+        self
     }
 
     pub fn env(mut self, key: &str, value: &str) -> Self {
@@ -125,6 +132,9 @@ impl McpBuilder {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if self.extended {
+            cmd.arg("--extended");
+        }
         for (k, v) in &self.envs {
             cmd.env(k, v);
         }

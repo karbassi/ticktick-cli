@@ -5,12 +5,11 @@ use common::{
     isolated_command,
 };
 use httpmock::prelude::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::Duration;
 
-#[test]
-fn http_initialize_and_list_tools() {
-    let server = HttpServer::start(&[], &[]);
+fn list_tools(args: &[&str]) -> Vec<Value> {
+    let server = HttpServer::start(args, &[]);
     let init = http_post(server.port, &server.host(), None, &initialize_request(1));
     assert_eq!(init.status, 200, "{init:?}");
     let session = init
@@ -36,7 +35,27 @@ fn http_initialize_and_list_tools() {
         &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
     );
     assert_eq!(list.status, 200, "{list:?}");
-    let tools = list.json()["result"]["tools"].as_array().unwrap().clone();
+    list.json()["result"]["tools"].as_array().unwrap().clone()
+}
+
+#[test]
+fn http_extended_exposes_preview_only_when_requested() {
+    for (args, expected) in [(&[][..], false), (&["--extended"][..], true)] {
+        let tools = list_tools(args);
+        let add = tools
+            .iter()
+            .find(|tool| tool["name"] == "add_task")
+            .unwrap();
+        assert_eq!(
+            add["inputSchema"]["properties"].get("dry_run").is_some(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn http_initialize_and_list_tools() {
+    let tools = list_tools(&[]);
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"add_task"), "{names:?}");
     assert!(names.contains(&"list_projects"), "{names:?}");
