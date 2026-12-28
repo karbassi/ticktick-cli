@@ -2,6 +2,10 @@
 
 A drop-in replacement for the Python `ticktick-mcp` server (FastMCP). Callers use tools as `mcp__ticktick__<name>` with the Python parameter names, so names, parameter names, required sets and JSON types must match `tests/fixtures/mcp-contract.json` exactly. Descriptions may be reworded.
 
+## CLI extensions
+
+Keep the Python fixture unchanged for CLI-only features. Mark optional extension fields with `#[schemars(extend("x-cli" = true))]` and give them a serde default that preserves the original behavior. Default mode removes them from the advertised schema and rejects direct calls that supply them. Register additional tool routers only in extended mode. Test both the opt-in path with `McpBuilder::new(&server).extended().start()` and the default contract.
+
 ## Layout
 
 - `mod.rs`: `TickTickServer`, the `ServerHandler` (tools via `#[tool_handler]`, plus the four resources), and the stdio and streamable-HTTP transports.

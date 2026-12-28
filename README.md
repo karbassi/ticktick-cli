@@ -353,6 +353,14 @@ Auth comes from the environment, so no config file is needed: `TICKTICK_ACCESS_T
 
 Dates without a `timezone` use `TICKTICK_TIMEZONE` (IANA name) if set, else the system zone.
 
+### CLI extensions
+
+Use `ticktick-cli mcp --extended` (or `"args": ["mcp", "--extended"]` in a client) to opt in on either transport. Plain `mcp` keeps the Python tool contract. Restart the client after switching modes so it refreshes its tools.
+
+| Tool | Additional behavior with `--extended` |
+| --- | --- |
+| `add_task` | Set `dry_run: true` to preview the request with `dryRun: true`. Project and column names can trigger lookups. An uncached inbox stays `inbox` and its column stays unresolved, avoiding the temporary inbox probe. |
+
 ### stdio (default)
 
 For an MCP client config such as Claude Code's `.mcp.json`:
