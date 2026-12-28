@@ -74,19 +74,19 @@ fn extended_edits_infer_all_day_from_start_unless_explicitly_overridden() {
 }
 
 #[test]
-fn editing_a_checklist_distinguishes_empty_text_from_explicit_clears() {
+fn checklist_edits_clear_only_the_requested_text_fields() {
     let server = MockServer::start();
     let update = server.mock(|when, then| {
         when.method(POST).path(v1("/task/t1")).json_body(json!({
             "taskId":"t1", "projectId":HEX_PROJECT,
-            "content":null, "desc":"",
+            "content":"", "desc":"",
             "items":[{"title":"Plan","status":0},{"title":"Review","status":0}]
         }));
         then.status(200).json_body(json!({"id":"t1"}));
     });
     let clear = server.mock(|when, then| {
         when.method(POST).path(v1("/task/t2")).json_body(json!({
-            "taskId":"t2", "projectId":HEX_PROJECT, "desc":null, "items":[]
+            "taskId":"t2", "projectId":HEX_PROJECT, "desc":"", "items":[]
         }));
         then.status(200).json_body(json!({"id":"t2"}));
     });
@@ -260,4 +260,48 @@ fn extended_creation_rejects_duration_with_both_dates_before_inbox_resolution() 
     assert_eq!(preview["startDate"], "2027-01-01T09:00:00.000-0600");
     assert_eq!(preview["dueDate"], "2027-01-01T09:30:00.000-0600");
     api.assert_calls(0);
+}
+
+#[test]
+fn cli_and_mcp_clear_text_with_empty_strings_but_dates_with_null() {
+    let server = MockServer::start();
+    let patch = server.mock(|when, then| {
+        when.method(POST).path(v1("/task/t1")).json_body(json!({
+            "taskId":"t1","projectId":HEX_PROJECT,
+            "content":"","desc":"","startDate":null,"dueDate":null
+        }));
+        then.status(200)
+            .json_body(json!({"id":"t1","projectId":HEX_PROJECT,"title":"Review"}));
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let cli = common::isolated_command(dir.path())
+        .env("TICKTICK_ACCESS_TOKEN", common::ACCESS_TOKEN)
+        .env("TICKTICK_API_BASE", server.url("/open/v1"))
+        .args([
+            "task",
+            "edit",
+            HEX_PROJECT,
+            "t1",
+            "--clear-content",
+            "--clear-desc",
+            "--clear-start",
+            "--clear-due",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let mut c = McpBuilder::new(&server).extended().start();
+    c.call_tool(
+        "edit_task",
+        json!({
+            "project":HEX_PROJECT,"task_id":"t1","clear_content":true,
+            "clear_desc":true,"clear_start":true,"clear_due":true
+        }),
+    )
+    .ok();
+    patch.assert_calls(2);
 }
