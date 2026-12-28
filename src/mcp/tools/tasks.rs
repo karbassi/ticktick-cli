@@ -63,6 +63,10 @@ pub struct TaskRefParams {
 pub struct AddTaskParams {
     /// Task title (required).
     pub title: String,
+    /// Preview the task body without creating it. Named projects and columns may require reads.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub dry_run: bool,
     /// Project name or ID. Supports fuzzy matching. Omit for inbox.
     #[serde(default)]
     pub project: Option<String>,
@@ -260,13 +264,22 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
     };
     let project = nonempty(p.project);
     if let Some(ref project) = project {
-        fields.project_id = Some(resolve_project_id(project)?);
+        // Resolving an uncached inbox normally creates and deletes a probe task.
+        fields.project_id = Some(if p.dry_run && project.eq_ignore_ascii_case("inbox") {
+            config::get_inbox_project_id().unwrap_or_else(|| "inbox".to_string())
+        } else {
+            resolve_project_id(project)?
+        });
     }
     if let Some(column) = nonempty(p.column) {
         let Some(ref pid) = fields.project_id else {
             return Err("column requires project".to_string());
         };
-        fields.column_id = Some(resolve_column_id(pid, &column)?);
+        fields.column_id = Some(if p.dry_run && pid == "inbox" {
+            column
+        } else {
+            resolve_column_id(pid, &column)?
+        });
     }
 
     let priority = priority_value(&p.priority)?;
@@ -356,6 +369,10 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
 
     let mut body = json!({});
     fields.apply_to(&mut body);
+    if p.dry_run {
+        body["dryRun"] = json!(true);
+        return Ok(body);
+    }
     util::v1_post("/task", &body)
 }
 
