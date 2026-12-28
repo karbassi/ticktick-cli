@@ -79,6 +79,10 @@ pub struct AddTaskParams {
     /// Duration like "1h", "30m", "1h30m". Requires a start or due date with a time.
     #[serde(default)]
     pub duration: Option<String>,
+    /// Recurrence rule, e.g. "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=TH".
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub repeat: Option<String>,
     /// Priority level: "none" (default), "low", "medium", "high".
     #[serde(default = "default_priority")]
     pub priority: String,
@@ -124,6 +128,14 @@ pub struct EditTaskParams {
     /// New start date.
     #[serde(default)]
     pub start: Option<String>,
+    /// Set a recurrence rule. Omit to leave the current rule unchanged.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub repeat: Option<String>,
+    /// Remove the recurrence rule. Mutually exclusive with repeat.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub clear_repeat: bool,
     /// New priority: "none", "low", "medium", "high".
     #[serde(default)]
     pub priority: Option<String>,
@@ -257,9 +269,22 @@ fn project_tasks(ids: &[String]) -> Vec<Value> {
     per_project.concat()
 }
 
+fn repeat_flag(repeat: Option<String>, clear: bool) -> Result<Option<Option<String>>, String> {
+    match (repeat, clear) {
+        (Some(_), true) => Err("pass either repeat or clear_repeat, not both".to_string()),
+        (Some(rule), false) if rule.trim().is_empty() => {
+            Err("repeat cannot be blank; expected a rule such as RRULE:FREQ=DAILY".to_string())
+        }
+        (Some(rule), false) => Ok(Some(Some(rule))),
+        (None, true) => Ok(Some(None)),
+        (None, false) => Ok(None),
+    }
+}
+
 fn add_task(p: AddTaskParams) -> Result<Value, String> {
     let mut fields = TaskFields {
         title: Some(p.title),
+        repeat_flag: repeat_flag(p.repeat, false)?,
         ..Default::default()
     };
     let project = nonempty(p.project);
@@ -377,8 +402,11 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
 }
 
 fn edit_task(p: EditTaskParams) -> Result<Value, String> {
+    let mut fields = TaskFields {
+        repeat_flag: repeat_flag(p.repeat, p.clear_repeat)?,
+        ..Default::default()
+    };
     let pid = resolve_project_id(&p.project)?;
-    let mut fields = TaskFields::default();
     if let Some(column) = nonempty(p.column) {
         fields.column_id = Some(resolve_column_id(&pid, &column)?);
     }
