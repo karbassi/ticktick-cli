@@ -34,6 +34,14 @@ fn habit_records(names: &[String]) -> Result<Vec<Value>, String> {
         .collect()
 }
 
+fn set_habits_status(names: &[String], status: i32) -> Result<Value, String> {
+    let mut updates = habit_records(names)?;
+    for habit in &mut updates {
+        habit["status"] = json!(status);
+    }
+    util::v2_post("/habits/batch", &json!({ "update": updates }))
+}
+
 fn resolve_habit(name_or_id: &str) -> Result<(String, String), String> {
     resolve_name_with_etag(name_or_id, &habits()?, "habit")
 }
@@ -151,7 +159,7 @@ pub struct HabitLogParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArchiveHabitsParams {
-    /// List of habit names or IDs to archive. Supports fuzzy matching.
+    /// List of habit names or IDs. Supports fuzzy matching.
     pub habits: Vec<String>,
 }
 
@@ -323,14 +331,7 @@ impl TickTickServer {
         )
     )]
     async fn archive_habits(&self, Parameters(p): Parameters<ArchiveHabitsParams>) -> ToolResult {
-        run(move || {
-            let mut updates = habit_records(&p.habits)?;
-            for habit in &mut updates {
-                habit["status"] = json!(1);
-            }
-            util::v2_post("/habits/batch", &json!({ "update": updates }))
-        })
-        .await
+        run(move || set_habits_status(&p.habits, 1)).await
     }
 
     #[tool(
@@ -385,6 +386,37 @@ impl TickTickServer {
             other => Err(format!(
                 "Invalid action '{other}'. Use: list, add, delete, rename"
             )),
+        })
+        .await
+    }
+}
+
+#[tool_router(router = habit_archives_router, vis = "pub(crate)")]
+impl TickTickServer {
+    #[tool(
+        description = "Restore one or more archived habits to active status. Requires a v2 session token.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn unarchive_habits(&self, Parameters(p): Parameters<ArchiveHabitsParams>) -> ToolResult {
+        run(move || {
+            if p.habits.is_empty() || p.habits.iter().any(|h| h.trim().is_empty()) {
+                return Err("habits must contain one or more non-empty names or IDs".to_string());
+            }
+            let result = set_habits_status(&p.habits, 0)?;
+            if result["id2error"]
+                .as_object()
+                .is_some_and(|e| !e.is_empty())
+            {
+                return Err(format!(
+                    "TickTick rejected one or more habit updates: {result}"
+                ));
+            }
+            Ok(result)
         })
         .await
     }
