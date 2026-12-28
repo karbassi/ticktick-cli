@@ -347,11 +347,25 @@ When the token expires, you'll see a "v2 session expired" error with instruction
 
 ## MCP server
 
-`ticktick-cli mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server. It is a drop-in replacement for the Python `ticktick-mcp` server: tool names, parameter names and types are the same, so clients that call `mcp__ticktick__<tool>` keep working. It also serves the resources `ticktick://projects`, `ticktick://tags`, `ticktick://settings` and `ticktick://profile`.
+`ticktick-cli mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server. Existing Python `ticktick-mcp` tool and parameter names are supported. It also serves the resources `ticktick://projects`, `ticktick://tags`, `ticktick://settings` and `ticktick://profile`.
 
 Auth comes from the environment, so no config file is needed: `TICKTICK_ACCESS_TOKEN` (or a stored `login`) for the Open API, and `TICKTICK_V2_SESSION_TOKEN` for tools that use the v2 API. To refresh an expired env access token, also set `TICKTICK_REFRESH_TOKEN`, `TICKTICK_CLIENT_ID` and `TICKTICK_CLIENT_SECRET`; the refreshed token is kept in memory for the life of the server. An env access token never uses config.json's tokens, v2 cookie or account timezone; its inbox ID is cached in config.json under a fingerprint of the token.
 
 Dates without a `timezone` use `TICKTICK_TIMEZONE` (IANA name) if set, else the system zone.
+
+### Task previews
+
+Pass `dry_run: true` to `add_task` to inspect the request without creating a task. The result includes `dryRun: true`. Project and column names can trigger lookups. An uncached Inbox stays `inbox` and its column stays unresolved to avoid writing a temporary probe task.
+
+### Batch operations
+
+| Tool | Usage |
+| --- | --- |
+| `add_tasks`, `edit_tasks` | Pass `tasks` containing individual `add_task` or `edit_task` inputs. To preview a batch of creates, set `dry_run: true` on every item. |
+| `move_tasks` | Pass `moves` containing `task_id`, `from_project` and `to_project` per item. One request moves all tasks. Use `fetch_tasks: true` to also read each destination like the CLI. A failed read returns the task and destination IDs. |
+| `delete_tasks`, `set_subtasks`, `unparent_tasks` | Pass `project` and `task_ids`. Setting parents also requires `parent_id`. A deleted task can still be returned by ID. Check the active list or `list_trash` to confirm removal. |
+
+Batch creates, edits, deletes and parent changes return ordered results with `id` (the input title for creates), `status`, and `data` or `error`. If any item fails, the tool reports an error with the full results. Check those results before retrying. Successful writes are kept.
 
 ### stdio (default)
 

@@ -1,5 +1,7 @@
 //! Python `tools/tasks.py`.
 
+mod batch;
+
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
@@ -60,9 +62,13 @@ pub struct TaskRefParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(inline)]
 pub struct AddTaskParams {
     /// Task title (required).
     pub title: String,
+    /// Preview the task body without creating it. Named projects and columns may require reads.
+    #[serde(default)]
+    pub dry_run: bool,
     /// Project name or ID. Supports fuzzy matching. Omit for inbox.
     #[serde(default)]
     pub project: Option<String>,
@@ -106,6 +112,7 @@ pub struct AddTaskParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(inline)]
 pub struct EditTaskParams {
     /// The task ID to edit.
     pub task_id: String,
@@ -164,6 +171,7 @@ pub struct CompleteTaskParams {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(inline)]
 pub struct MoveTaskParams {
     /// The task ID to move.
     pub task_id: String,
@@ -260,13 +268,22 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
     };
     let project = nonempty(p.project);
     if let Some(ref project) = project {
-        fields.project_id = Some(resolve_project_id(project)?);
+        // Resolving an uncached inbox normally creates and deletes a probe task.
+        fields.project_id = Some(if p.dry_run && project.eq_ignore_ascii_case("inbox") {
+            config::get_inbox_project_id().unwrap_or_else(|| "inbox".to_string())
+        } else {
+            resolve_project_id(project)?
+        });
     }
     if let Some(column) = nonempty(p.column) {
         let Some(ref pid) = fields.project_id else {
             return Err("column requires project".to_string());
         };
-        fields.column_id = Some(resolve_column_id(pid, &column)?);
+        fields.column_id = Some(if p.dry_run && pid == "inbox" {
+            column
+        } else {
+            resolve_column_id(pid, &column)?
+        });
     }
 
     let priority = priority_value(&p.priority)?;
@@ -356,6 +373,10 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
 
     let mut body = json!({});
     fields.apply_to(&mut body);
+    if p.dry_run {
+        body["dryRun"] = json!(true);
+        return Ok(body);
+    }
     util::v1_post("/task", &body)
 }
 
@@ -446,6 +467,16 @@ fn complete_task(p: CompleteTaskParams) -> Result<String, String> {
     if done == 0 { Err(msg) } else { Ok(msg) }
 }
 
+fn update_parent(pid: &str, task_id: &str, parent: Option<String>) -> Result<Value, String> {
+    let mut body = json!({ "taskId": task_id, "projectId": pid });
+    TaskFields {
+        parent_id: Some(parent),
+        ..Default::default()
+    }
+    .apply_to(&mut body);
+    util::v1_post(&format!("/task/{task_id}"), &body)
+}
+
 fn assign_error(e: String) -> String {
     match crate::api::task::assign_membership_status(&e) {
         Some(code) => format!(
@@ -527,7 +558,7 @@ impl TickTickServer {
     }
 
     #[tool(
-        description = "Permanently delete a task.\n\nThis action cannot be undone.",
+        description = "Delete a task. An ID lookup can still return a deleted task. Check the active list or trash to verify removal.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -615,13 +646,7 @@ impl TickTickServer {
     async fn set_subtask(&self, Parameters(p): Parameters<SetSubtaskParams>) -> ToolResult {
         run(move || {
             let pid = resolve_project_id(&p.project)?;
-            let mut body = json!({ "taskId": p.task_id, "projectId": pid });
-            TaskFields {
-                parent_id: Some(Some(p.parent_id.clone())),
-                ..Default::default()
-            }
-            .apply_to(&mut body);
-            util::v1_post(&format!("/task/{}", p.task_id), &body)?;
+            update_parent(&pid, &p.task_id, Some(p.parent_id.clone()))?;
             Ok(format!(
                 "Task {} is now a subtask of {}",
                 p.task_id, p.parent_id
@@ -642,13 +667,7 @@ impl TickTickServer {
     async fn unparent_task(&self, Parameters(p): Parameters<TaskRefParams>) -> ToolResult {
         run(move || {
             let pid = resolve_project_id(&p.project)?;
-            let mut body = json!({ "taskId": p.task_id, "projectId": pid });
-            TaskFields {
-                parent_id: Some(None),
-                ..Default::default()
-            }
-            .apply_to(&mut body);
-            util::v1_post(&format!("/task/{}", p.task_id), &body)
+            update_parent(&pid, &p.task_id, None)
         })
         .await
     }

@@ -69,6 +69,7 @@ pub fn structured(schema: &Map<String, Value>, text: &str) -> Option<Value> {
 
 fn routes() -> ToolRouter<TickTickServer> {
     TickTickServer::tasks_router()
+        + TickTickServer::task_batches_router()
         + TickTickServer::projects_router()
         + TickTickServer::tags_router()
         + TickTickServer::sync_router()
