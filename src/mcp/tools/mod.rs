@@ -38,8 +38,15 @@ pub fn router(extended: bool) -> ToolRouter<TickTickServer> {
     } else {
         for route in router.map.values_mut() {
             let schema = Arc::make_mut(&mut route.attr.input_schema);
-            if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut)
+                && !props.is_empty()
+            {
                 props.retain(|_, prop| prop.get("x-cli").is_none());
+                // rmcp uses a smaller schema for a tool that takes no parameters.
+                if props.is_empty() {
+                    schema.remove("$schema");
+                    schema.remove("additionalProperties");
+                }
             }
         }
     }
