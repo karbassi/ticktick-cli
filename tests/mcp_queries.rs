@@ -4,23 +4,119 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::{ACCESS_TOKEN, McpBuilder, SESSION_TOKEN, v1, v2};
-use httpmock::HttpMockResponse;
+use common::{ACCESS_TOKEN, McpBuilder, McpClient, SESSION_TOKEN, v1, v2};
 use httpmock::prelude::*;
-use jiff::Timestamp;
-use serde_json::json;
+use httpmock::{HttpMockRequest, HttpMockResponse};
+use jiff::{Timestamp, tz::TimeZone};
+use serde_json::{Value, json};
+
+fn echo_body(req: &HttpMockRequest) -> HttpMockResponse {
+    HttpMockResponse::builder()
+        .status(200)
+        .body(req.body_string())
+        .build()
+}
+
+fn advertised_default(client: &mut McpClient, tool: &str, field: &str) -> Value {
+    let tools = client.list_tools();
+    let schema = tools.iter().find(|item| item["name"] == tool).unwrap();
+    schema["inputSchema"]["properties"][field]["default"].clone()
+}
+
+#[test]
+fn completed_limit_matches_the_mode_and_preserves_explicit_values() {
+    let server = MockServer::start();
+    let [python, cli, custom] = ["100", "50", "7"].map(|limit| {
+        server.mock(|when, then| {
+            when.method(GET)
+                .path(v2("/project/all/completedInAll/"))
+                .query_param("limit", limit);
+            then.status(200).json_body(json!([]));
+        })
+    });
+    let mut plain = McpBuilder::new(&server).start();
+    let mut extended = McpBuilder::new(&server).extended().start();
+    for (client, expected, request) in [(&mut plain, 100, python), (&mut extended, 50, cli)] {
+        assert_eq!(advertised_default(client, "list_tasks", "limit"), expected);
+        client
+            .call_tool("list_tasks", json!({"status": "completed"}))
+            .ok();
+        request.assert();
+    }
+    extended
+        .call_tool("list_tasks", json!({"status": "completed", "limit": "7"}))
+        .ok();
+    custom.assert();
+}
+
+#[test]
+fn habit_history_uses_the_utc_window_only_for_the_cli_default() {
+    let server = MockServer::start();
+    let query = server.mock(|when, then| {
+        when.method(POST).path(v2("/habitCheckins/query"));
+        then.respond_with(echo_body);
+    });
+    let local = TimeZone::get("Pacific/Kiritimati").unwrap();
+    let builder = || McpBuilder::new(&server).env("TICKTICK_TIMEZONE", "Pacific/Kiritimati");
+    let mut plain = builder().start();
+    let mut extended = builder().extended().start();
+    assert_eq!(
+        advertised_default(&mut plain, "habit_log", "after"),
+        "today"
+    );
+    let default = advertised_default(&mut extended, "habit_log", "after");
+    assert_eq!(default, "30 days ago");
+    let check = |client: &mut McpClient, after: Option<Value>, zone: &TimeZone, days: i64| {
+        let mut args = json!({"habits": ["bbbbbbbbbbbbbbbbbbbbbbbb"]});
+        if let Some(after) = after {
+            args["after"] = after;
+        }
+        let stamp = || {
+            Timestamp::from_second(Timestamp::now().as_second() - days * 86_400)
+                .unwrap()
+                .to_zoned_datetime(zone.clone())
+                .strftime("%Y%m%d")
+                .to_string()
+        };
+        let before = stamp();
+        let sent = client.call_tool("habit_log", args).ok().json()["afterStamp"].to_string();
+        assert!([before, stamp()].contains(&sent), "{sent}");
+    };
+    check(&mut plain, None, &local, 0);
+    check(&mut extended, None, &TimeZone::UTC, 30);
+    check(&mut extended, Some(default), &TimeZone::UTC, 30);
+    check(&mut extended, Some(json!("today")), &local, 0);
+    query.assert_calls(4);
+}
+
+#[test]
+fn null_is_not_an_omitted_query_parameter() {
+    let server = MockServer::start();
+    let api = server.mock(|_, then| {
+        then.status(500);
+    });
+    let mut client = McpBuilder::new(&server).extended().start();
+    for (tool, args) in [
+        ("list_tasks", json!({"status": "completed", "limit": null})),
+        ("habit_log", json!({"habits": ["Read"], "after": null})),
+    ] {
+        let result = client.call_tool(tool, args);
+        assert!(result.is_error);
+        assert!(
+            result.text.contains("invalid type: null"),
+            "{}",
+            result.text
+        );
+    }
+    api.assert_calls(0);
+}
 
 #[test]
 fn events_default_to_seven_days_each_side_of_utc_today() {
     let server = MockServer::start();
     let events = server.mock(|when, then| {
         when.method(POST).path(v2("/calendar/bind/events/all"));
-        then.respond_with(|req| {
-            HttpMockResponse::builder()
-                .status(200)
-                .body(req.body_string())
-                .build()
-        });
+        then.respond_with(echo_body);
     });
     let mut client = McpBuilder::new(&server).extended().start();
     let today = || Timestamp::now().as_second() / 86_400;
