@@ -603,7 +603,8 @@ impl TaskFields {
                 body["repeatFlag"] = serde_json::Value::String(rf.clone());
             }
             Some(None) => {
-                body["repeatFlag"] = serde_json::Value::Null;
+                // TickTick accepts null but keeps the rule. An empty string ends the series.
+                body["repeatFlag"] = serde_json::Value::String(String::new());
             }
             None => {}
         }
