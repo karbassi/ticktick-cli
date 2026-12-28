@@ -562,23 +562,11 @@ impl TaskFields {
         if let Some(ref tz) = self.time_zone {
             body["timeZone"] = serde_json::Value::String(tz.clone());
         }
-        match &self.content {
-            Some(Some(c)) => {
-                body["content"] = serde_json::Value::String(c.clone());
+        // The v1 API ignores null for text. An empty string clears it.
+        for (key, field) in [("content", &self.content), ("desc", &self.desc)] {
+            if let Some(value) = field {
+                body[key] = serde_json::Value::String(value.clone().unwrap_or_default());
             }
-            Some(None) => {
-                body["content"] = serde_json::Value::Null;
-            }
-            None => {}
-        }
-        match &self.desc {
-            Some(Some(d)) => {
-                body["desc"] = serde_json::Value::String(d.clone());
-            }
-            Some(None) => {
-                body["desc"] = serde_json::Value::Null;
-            }
-            None => {}
         }
         if let Some(ref tags) = self.tags {
             body["tags"] = serde_json::Value::Array(
