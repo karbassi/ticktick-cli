@@ -63,7 +63,7 @@ fn edits_distinguish_setting_clearing_and_omitting_a_rule() {
         (
             "clear",
             json!({"clear_repeat":true}),
-            json!({"repeatFlag":null}),
+            json!({"repeatFlag":""}),
         ),
         (
             "keep",
@@ -110,4 +110,51 @@ fn conflicting_or_blank_rules_fail_before_inbox_discovery() {
         assert!(err.is_error && err.text.contains("repeat"), "{}", err.text);
     }
     api.assert_calls(0);
+}
+
+#[test]
+fn cli_and_mcp_clear_the_rule_with_the_same_explicit_empty_string() {
+    let server = MockServer::start();
+    let clear = server.mock(|when, then| {
+        when.method(POST)
+            .path(v1("/task/t1"))
+            .json_body(json!({"taskId":"t1","projectId":HEX_PROJECT,"repeatFlag":""}));
+        then.status(200)
+            .json_body(json!({"id":"t1","projectId":HEX_PROJECT,"title":"Review","repeatFlag":""}));
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let cli = common::isolated_command(dir.path())
+        .env("TICKTICK_ACCESS_TOKEN", common::ACCESS_TOKEN)
+        .env("TICKTICK_API_BASE", server.url("/open/v1"))
+        .args(["task", "edit", HEX_PROJECT, "t1", "--clear-repeat"])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let mut c = McpBuilder::new(&server).extended().start();
+    c.call_tool(
+        "edit_task",
+        json!({"project":HEX_PROJECT,"task_id":"t1","clear_repeat":true}),
+    )
+    .ok();
+    clear.assert_calls(2);
+}
+
+#[test]
+fn completion_warns_against_automatic_retries_only_in_extended_mode() {
+    let server = MockServer::start();
+    for (mut client, expected) in [
+        (common::start(&server), true),
+        (McpBuilder::new(&server).extended().start(), false),
+    ] {
+        let tool = client
+            .list_tools()
+            .into_iter()
+            .find(|t| t["name"] == "complete_task")
+            .unwrap();
+        assert_eq!(tool["annotations"]["idempotentHint"], expected);
+    }
 }
