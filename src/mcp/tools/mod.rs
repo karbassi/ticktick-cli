@@ -30,26 +30,8 @@ pub fn output_schemas() -> Map<String, Value> {
     serde_json::from_str(OUTPUT_SCHEMAS).expect("output_schemas.json is a JSON object")
 }
 
-pub fn router(extended: bool) -> ToolRouter<TickTickServer> {
+pub fn router() -> ToolRouter<TickTickServer> {
     let mut router = routes();
-    if extended {
-        router += TickTickServer::project_archives_router();
-        router += TickTickServer::habit_archives_router();
-    } else {
-        for route in router.map.values_mut() {
-            let schema = Arc::make_mut(&mut route.attr.input_schema);
-            if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut)
-                && !props.is_empty()
-            {
-                props.retain(|_, prop| prop.get("x-cli").is_none());
-                // rmcp uses a smaller schema for a tool that takes no parameters.
-                if props.is_empty() {
-                    schema.remove("$schema");
-                    schema.remove("additionalProperties");
-                }
-            }
-        }
-    }
     for (name, schema) in output_schemas() {
         let Value::Object(schema) = schema else {
             panic!("output schema for {name} is not an object");
@@ -88,6 +70,7 @@ pub fn structured(schema: &Map<String, Value>, text: &str) -> Option<Value> {
 fn routes() -> ToolRouter<TickTickServer> {
     TickTickServer::tasks_router()
         + TickTickServer::projects_router()
+        + TickTickServer::project_archives_router()
         + TickTickServer::tags_router()
         + TickTickServer::sync_router()
         + TickTickServer::calendar_router()
@@ -98,5 +81,6 @@ fn routes() -> ToolRouter<TickTickServer> {
         + TickTickServer::focus_router()
         + TickTickServer::folders_router()
         + TickTickServer::habits_router()
+        + TickTickServer::habit_archives_router()
         + TickTickServer::search_router()
 }

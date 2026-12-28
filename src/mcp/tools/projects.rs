@@ -15,7 +15,6 @@ use crate::mcp::util::{self, ToolResult, nonempty, resolve_folder_id, resolve_pr
 pub struct ListProjectsParams {
     /// Return only archived projects. Omit or pass false to include all projects.
     #[serde(default)]
-    #[schemars(extend("x-cli" = true))]
     pub archived: bool,
 }
 
@@ -68,7 +67,6 @@ pub struct EditProjectParams {
     pub view_mode: Option<String>,
     /// New project kind (e.g. "TASK", "NOTE").
     #[serde(default)]
-    #[schemars(extend("x-cli" = true))]
     pub kind: Option<String>,
     /// Move project to this folder (name or ID).
     #[serde(default)]

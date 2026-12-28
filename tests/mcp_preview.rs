@@ -1,19 +1,27 @@
 mod common;
 
-use common::{HEX_PROJECT, McpBuilder, v1};
+use common::{HEX_PROJECT, v1};
 use httpmock::prelude::*;
 use serde_json::json;
 
 #[test]
-fn default_mode_rejects_a_preview_instead_of_creating_a_task() {
+fn invalid_preview_options_never_create_a_task() {
     let server = MockServer::start();
     let write = server.mock(|when, then| {
         when.method(POST);
         then.status(200).json_body(json!({}));
     });
     let mut c = common::start(&server);
-    let result = c.call_tool("add_task", json!({"title": "Try", "dry_run": true}));
-    assert!(result.is_error, "{}", result.text);
+    for args in [
+        json!({"title":"Try","dry_run":"maybe"}),
+        json!({"title":"Try","dryrun":true}),
+    ] {
+        let reply = c.request("tools/call", json!({"name":"add_task","arguments":args}));
+        assert!(
+            reply.get("error").is_some() || reply["result"]["isError"] == true,
+            "{reply}"
+        );
+    }
     write.assert_calls(0);
 }
 
@@ -24,7 +32,7 @@ fn preview_leaves_an_uncached_inbox_unresolved_and_makes_no_requests() {
         when.any_request();
         then.status(500);
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let preview = c
         .call_tool(
             "add_task",
@@ -57,7 +65,7 @@ fn preview_matches_the_subsequent_request_with_resolved_ids() {
         then.status(200)
             .json_body(json!([{"id":"c1","name":"To do"}]));
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let mut args = json!({"title":"Plan","project":"Home","column":"To do","dry_run":true});
     let mut preview = c.call_tool("add_task", args.clone()).ok().json();
     assert_eq!(preview["projectId"], HEX_PROJECT);

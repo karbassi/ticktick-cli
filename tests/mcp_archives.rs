@@ -1,11 +1,11 @@
 mod common;
 
-use common::{HEX_PROJECT, McpBuilder, mock_projects, v1, v2};
+use common::{HEX_PROJECT, mock_projects, v1, v2};
 use httpmock::prelude::*;
 use serde_json::json;
 
 #[test]
-fn plain_list_projects_keeps_its_parameterless_schema_and_call() {
+fn list_projects_advertises_an_optional_filter_and_accepts_no_arguments() {
     let server = MockServer::start();
     let list = mock_projects(&server, json!([]));
     let mut client = common::start(&server);
@@ -14,10 +14,9 @@ fn plain_list_projects_keeps_its_parameterless_schema_and_call() {
         .into_iter()
         .find(|t| t["name"] == "list_projects")
         .unwrap();
-    assert_eq!(
-        tool["inputSchema"],
-        json!({"type":"object", "properties":{}})
-    );
+    let filter = &tool["inputSchema"]["properties"]["archived"];
+    assert_eq!(filter["type"], "boolean");
+    assert_eq!(filter["default"], false);
     let result = client.result("tools/call", json!({"name":"list_projects"}));
     assert_eq!(result["content"][0]["text"], "[]");
     list.assert();
@@ -34,7 +33,7 @@ fn archived_filter_keeps_unknown_fields_and_does_not_affect_plain_lists() {
             {"id": "p3", "name": "Restored", "closed": false}
         ]),
     );
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     let filtered = client
         .call_tool("list_projects", json!({"archived": true}))
         .ok()
@@ -57,9 +56,7 @@ fn edit_project_kind_changes_only_requested_fields() {
             .json_body(json!({"id": "p1", "kind": "NOTE", "name": "Trip"}));
         then.status(200).json_body(json!({"id": "p1"}));
     });
-    McpBuilder::new(&server)
-        .extended()
-        .start()
+    common::start(&server)
         .call_tool(
             "edit_project",
             json!({"project": "trav", "kind": "NOTE", "name": "Trip"}),
@@ -94,7 +91,7 @@ fn archive_reports_partial_progress_and_stops_after_first_failed_write() {
             .path(v1(&format!("/project/{HEX_PROJECT}")));
         then.status(200);
     });
-    let result = McpBuilder::new(&server).extended().start().call_tool(
+    let result = common::start(&server).call_tool(
         "archive_projects",
         json!({"projects": ["prim", "Blocked", HEX_PROJECT]}),
     );
@@ -121,9 +118,7 @@ fn unarchive_project_by_id_sends_only_closed_without_listing_projects() {
         then.status(200)
             .json_body(json!({"id": HEX_PROJECT, "closed": false}));
     });
-    McpBuilder::new(&server)
-        .extended()
-        .start()
+    common::start(&server)
         .call_tool("unarchive_projects", json!({"projects": [HEX_PROJECT]}))
         .ok();
     list.assert_calls(0);
@@ -137,7 +132,7 @@ fn invalid_targets_do_not_trigger_an_inbox_probe_or_any_writes() {
         when.any_request();
         then.status(400);
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     for (tool, args) in [
         (
             "archive_projects",
@@ -169,9 +164,7 @@ fn projects_starting_with_inbox_are_still_resolved_by_name() {
         then.status(200)
             .json_body(json!({"id": "p1", "closed": true}));
     });
-    McpBuilder::new(&server)
-        .extended()
-        .start()
+    common::start(&server)
         .call_tool("archive_projects", json!({"projects": ["Inbox123 notes"]}))
         .ok();
     post.assert();
@@ -198,10 +191,8 @@ fn unarchive_habits_preserves_full_records_and_reports_rejected_items() {
         then.status(200)
             .json_body(json!({"id2etag": {"h1": "v3"}, "id2error": {id: "EXCEED"}}));
     });
-    let result = McpBuilder::new(&server)
-        .extended()
-        .start()
-        .call_tool("unarchive_habits", json!({"habits": ["wat", id]}));
+    let result =
+        common::start(&server).call_tool("unarchive_habits", json!({"habits": ["wat", id]}));
     assert!(result.is_error, "{}", result.text);
     assert!(
         result.text.contains(id) && result.text.contains("EXCEED"),
@@ -224,9 +215,7 @@ fn missing_habit_aborts_before_writing_a_partial_batch() {
         when.method(POST).path(v2("/habits/batch"));
         then.status(200).json_body(json!({}));
     });
-    let result = McpBuilder::new(&server)
-        .extended()
-        .start()
+    let result = common::start(&server)
         .call_tool("unarchive_habits", json!({"habits": ["Water", "Unknown"]}));
     assert!(
         result.is_error && result.text.contains("Unknown"),
@@ -251,9 +240,7 @@ fn unarchive_single_habit_accepts_empty_batch_errors() {
         then.status(200)
             .json_body(json!({"id2etag": {"h1": "v2"}, "id2error": {}}));
     });
-    McpBuilder::new(&server)
-        .extended()
-        .start()
+    common::start(&server)
         .call_tool("unarchive_habits", json!({"habits": ["Water"]}))
         .ok();
     post.assert();

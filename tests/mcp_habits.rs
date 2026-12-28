@@ -92,7 +92,7 @@ fn add_numeric_with_all_fields_resolves_section() {
 }
 
 #[test]
-fn only_extended_habit_writes_skip_the_section_lookup_for_ids() {
+fn habit_writes_skip_the_section_lookup_for_ids() {
     let server = MockServer::start();
     let secs = mock_sections(&server);
     let id = "0123456789abcdef01234567";
@@ -112,23 +112,18 @@ fn only_extended_habit_writes_skip_the_section_lookup_for_ids() {
         }]}),
         json!({}),
     );
-    let mut extended = McpBuilder::new(&server).extended().start();
+    let mut client = start(&server);
     let create = json!({"name": "Run", "habit_type": "Real", "section": id});
     let update = json!({"habit": "Read", "section": id});
-    extended.call_tool("add_habit", create.clone()).ok();
-    extended.call_tool("edit_habit", update.clone()).ok();
+    client.call_tool("add_habit", create).ok();
+    client.call_tool("edit_habit", update).ok();
     secs.assert_calls(0);
     add.assert();
     edit.assert();
-
-    let mut plain = start(&server);
-    plain.call_tool("add_habit", create).ok();
-    plain.call_tool("edit_habit", update).ok();
-    secs.assert_calls(2);
 }
 
 #[test]
-fn extended_habit_writes_still_resolve_section_names() {
+fn habit_writes_still_resolve_section_names() {
     let server = MockServer::start();
     let secs = mock_sections(&server);
     let post = mock_post(
@@ -137,9 +132,7 @@ fn extended_habit_writes_still_resolve_section_names() {
         json!({"add": [{"name": "Run", "type": "Boolean", "sectionId": "s1"}]}),
         json!({}),
     );
-    McpBuilder::new(&server)
-        .extended()
-        .start()
+    start(&server)
         .call_tool("add_habit", json!({"name": "Run", "section": "morn"}))
         .ok();
     secs.assert();

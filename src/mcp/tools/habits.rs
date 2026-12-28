@@ -72,11 +72,8 @@ fn resolve_section_in(name_or_id: &str, sections: &[Value]) -> Result<String, St
 }
 
 /// An empty section means none, like Python's falsy check.
-fn resolve_optional_section(
-    section: Option<String>,
-    extended: bool,
-) -> Result<Option<String>, String> {
-    if extended && section.as_deref().is_some_and(util::looks_like_id) {
+fn resolve_optional_section(section: Option<String>) -> Result<Option<String>, String> {
+    if section.as_deref().is_some_and(util::looks_like_id) {
         return Ok(section);
     }
     nonempty(section).map(|s| resolve_section(&s)).transpose()
@@ -213,7 +210,6 @@ impl TickTickServer {
         )
     )]
     async fn add_habit(&self, Parameters(p): Parameters<AddHabitParams>) -> ToolResult {
-        let extended = self.extended;
         run(move || {
             let mut habit = json!({});
             HabitFields {
@@ -221,7 +217,7 @@ impl TickTickServer {
                 habit_type: Some(p.habit_type),
                 goal: p.goal,
                 unit: p.unit,
-                section_id: resolve_optional_section(p.section, extended)?,
+                section_id: resolve_optional_section(p.section)?,
                 repeat_rule: p.repeat_rule,
                 color: p.color,
                 status: None,
@@ -242,7 +238,6 @@ impl TickTickServer {
         )
     )]
     async fn edit_habit(&self, Parameters(p): Parameters<EditHabitParams>) -> ToolResult {
-        let extended = self.extended;
         run(move || {
             let mut update = habit_records(std::slice::from_ref(&p.habit))?.remove(0);
             HabitFields {
@@ -250,7 +245,7 @@ impl TickTickServer {
                 habit_type: None,
                 goal: p.goal,
                 unit: p.unit,
-                section_id: resolve_optional_section(p.section, extended)?,
+                section_id: resolve_optional_section(p.section)?,
                 repeat_rule: p.repeat_rule,
                 color: p.color,
                 status: None,
