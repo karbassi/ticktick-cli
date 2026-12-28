@@ -360,6 +360,7 @@ Use `ticktick-cli mcp --extended` (or `"args": ["mcp", "--extended"]` in a clien
 | Tool | Additional behavior with `--extended` |
 | --- | --- |
 | `add_task` | Set `dry_run: true` to preview the request with `dryRun: true`. Project and column names can trigger lookups. An uncached inbox stays `inbox` and its column stays unresolved, avoiding the temporary inbox probe. |
+| `edit_task` | Set `start` with `duration` (e.g. `30m`) instead of `due`, or use `all_day` to change how a date is displayed. Replace the checklist with `items` (all unchecked) or remove it with `[]`. Use `clear_content` or `clear_desc` to remove the corresponding text. |
 
 ### stdio (default)
 
