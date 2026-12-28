@@ -65,7 +65,6 @@ pub struct AddTaskParams {
     pub title: String,
     /// Preview the task body without creating it. Named projects and columns may require reads.
     #[serde(default)]
-    #[schemars(extend("x-cli" = true))]
     pub dry_run: bool,
     /// Project name or ID. Supports fuzzy matching. Omit for inbox.
     #[serde(default)]
@@ -81,7 +80,6 @@ pub struct AddTaskParams {
     pub duration: Option<String>,
     /// Recurrence rule, e.g. "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=TH".
     #[serde(default)]
-    #[schemars(extend("x-cli" = true))]
     pub repeat: Option<String>,
     /// Priority level: "none" (default), "low", "medium", "high".
     #[serde(default = "default_priority")]
@@ -130,11 +128,9 @@ pub struct EditTaskParams {
     pub start: Option<String>,
     /// Set a recurrence rule. Omit to leave the current rule unchanged.
     #[serde(default)]
-    #[schemars(extend("x-cli" = true))]
     pub repeat: Option<String>,
     /// Remove the recurrence rule. Mutually exclusive with repeat.
     #[serde(default)]
-    #[schemars(extend("x-cli" = true))]
     pub clear_repeat: bool,
     /// New priority: "none", "low", "medium", "high".
     #[serde(default)]
@@ -559,11 +555,11 @@ impl TickTickServer {
     }
 
     #[tool(
-        description = "Mark one or more tasks as complete.\n\nPass `task_id` for a single task, or `task_ids` for several. Several tasks are completed with the batch endpoint in chunks of 50 instead of one request each.",
+        description = "Mark one or more tasks as complete.\n\nPass `task_id` for a single task, or `task_ids` for several. Several tasks are completed with the batch endpoint in chunks of 50 instead of one request each.\n\nFor recurring tasks, complete each occurrence once. If the result is uncertain, read the task and its history before retrying.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
-            idempotent_hint = true,
+            idempotent_hint = false,
             open_world_hint = true
         )
     )]

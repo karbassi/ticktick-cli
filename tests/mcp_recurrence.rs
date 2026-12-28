@@ -1,6 +1,6 @@
 mod common;
 
-use common::{HEX_PROJECT, McpBuilder, v1};
+use common::{HEX_PROJECT, v1};
 use httpmock::prelude::*;
 use serde_json::json;
 
@@ -35,7 +35,7 @@ fn weekly_task_matches_the_cli_preview_and_creates_one_series() {
         "{}",
         String::from_utf8_lossy(&cli.stderr)
     );
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let mut preview = c.call_tool("add_task", args.clone()).ok().json();
     assert_eq!(
         preview,
@@ -56,7 +56,7 @@ fn weekly_task_matches_the_cli_preview_and_creates_one_series() {
 #[test]
 fn edits_distinguish_setting_clearing_and_omitting_a_rule() {
     let server = MockServer::start();
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let rule = "RRULE:FREQ=MONTHLY;INTERVAL=2;COUNT=4";
     for (id, patch, expected) in [
         ("set", json!({"repeat":rule}), json!({"repeatFlag":rule})),
@@ -95,7 +95,7 @@ fn conflicting_or_blank_rules_fail_before_inbox_discovery() {
         when.any_request();
         then.status(500);
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     for (name, args) in [
         (
             "add_task",
@@ -134,7 +134,7 @@ fn cli_and_mcp_clear_the_rule_with_the_same_explicit_empty_string() {
         "{}",
         String::from_utf8_lossy(&cli.stderr)
     );
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     c.call_tool(
         "edit_task",
         json!({"project":HEX_PROJECT,"task_id":"t1","clear_repeat":true}),
@@ -144,17 +144,18 @@ fn cli_and_mcp_clear_the_rule_with_the_same_explicit_empty_string() {
 }
 
 #[test]
-fn completion_warns_against_automatic_retries_only_in_extended_mode() {
+fn completion_warns_against_automatic_retries() {
     let server = MockServer::start();
-    for (mut client, expected) in [
-        (common::start(&server), true),
-        (McpBuilder::new(&server).extended().start(), false),
-    ] {
-        let tool = client
-            .list_tools()
-            .into_iter()
-            .find(|t| t["name"] == "complete_task")
-            .unwrap();
-        assert_eq!(tool["annotations"]["idempotentHint"], expected);
-    }
+    let tool = common::start(&server)
+        .list_tools()
+        .into_iter()
+        .find(|t| t["name"] == "complete_task")
+        .unwrap();
+    assert_eq!(tool["annotations"]["idempotentHint"], false);
+    assert!(
+        tool["description"]
+            .as_str()
+            .unwrap()
+            .contains("before retrying")
+    );
 }

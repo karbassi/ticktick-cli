@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `mcp --extended` opts into CLI extensions over stdio or HTTP. `add_task` accepts `dry_run: true` to preview the task without writing, even for an uncached inbox. Plain `mcp` keeps the Python contract.
-- `mcp --extended` accepts `repeat` on `add_task` and `edit_task`, and `clear_repeat` on `edit_task`. Omitting both leaves the rule untouched. The extended server marks completion as non-idempotent because a retry can complete another occurrence.
+- `add_task` accepts `dry_run: true` to preview a task without writing, even for an uncached Inbox. This works over stdio and HTTP.
+- MCP tools accept `repeat` on `add_task` and `edit_task`, and `clear_repeat` on `edit_task`. Omitting both leaves the rule untouched. The server marks completion as non-idempotent because a retry can complete another occurrence.
 
 ### Fixed
 

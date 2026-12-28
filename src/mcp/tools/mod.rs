@@ -30,27 +30,8 @@ pub fn output_schemas() -> Map<String, Value> {
     serde_json::from_str(OUTPUT_SCHEMAS).expect("output_schemas.json is a JSON object")
 }
 
-pub fn router(extended: bool) -> ToolRouter<TickTickServer> {
+pub fn router() -> ToolRouter<TickTickServer> {
     let mut router = routes();
-    if extended {
-        // A recurring task keeps its ID when TickTick advances to the next occurrence.
-        let complete = &mut router
-            .map
-            .get_mut("complete_task")
-            .expect("complete_task route")
-            .attr;
-        complete.annotations.get_or_insert_default().idempotent_hint = Some(false);
-        if let Some(description) = &mut complete.description {
-            description.to_mut().push_str("\n\nFor recurring tasks, complete each occurrence once. If the result is uncertain, read the task and its history before retrying.");
-        }
-    } else {
-        for route in router.map.values_mut() {
-            let schema = Arc::make_mut(&mut route.attr.input_schema);
-            if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
-                props.retain(|_, prop| prop.get("x-cli").is_none());
-            }
-        }
-    }
     for (name, schema) in output_schemas() {
         let Value::Object(schema) = schema else {
             panic!("output schema for {name} is not an object");
