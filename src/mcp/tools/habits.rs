@@ -1,5 +1,6 @@
 //! Python `tools/habits.py`.
 
+use jiff::{Span, Timestamp, tz::TimeZone};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{tool, tool_router};
 use schemars::JsonSchema;
@@ -16,6 +17,12 @@ fn default_habit_type() -> String {
 
 fn default_today() -> String {
     "today".to_string()
+}
+
+const DEFAULT_AFTER: &str = "30 days ago";
+
+fn default_after() -> String {
+    DEFAULT_AFTER.to_string()
 }
 
 fn default_value() -> f64 {
@@ -143,8 +150,8 @@ pub struct CheckinHabitParams {
 pub struct HabitLogParams {
     /// List of habit names or IDs to query. Supports fuzzy matching.
     pub habits: Vec<String>,
-    /// Return check-ins after this date: "today", "yesterday", "YYYY-MM-DD".
-    #[serde(default = "default_today")]
+    /// Return check-ins after '30 days ago' (UTC), 'today', 'yesterday', or YYYY-MM-DD.
+    #[serde(default = "default_after")]
     pub after: String,
 }
 
@@ -303,8 +310,14 @@ impl TickTickServer {
     async fn habit_log(&self, Parameters(p): Parameters<HabitLogParams>) -> ToolResult {
         run(move || {
             let ids = resolve_habit_ids(&p.habits)?;
-            let stamp =
-                crate::api::habit::date_to_stamp_in(&p.after, crate::mcp::util::local_zone)?;
+            // Resolve the advertised relative default on every call, including when a client echoes it.
+            let after = if p.after == DEFAULT_AFTER {
+                let today = Timestamp::now().to_zoned_datetime(TimeZone::UTC).date();
+                (today - Span::new().days(30)).to_string()
+            } else {
+                p.after
+            };
+            let stamp = crate::api::habit::date_to_stamp_in(&after, util::local_zone)?;
             util::v2_post(
                 "/habitCheckins/query",
                 &json!({ "habitIds": ids, "afterStamp": stamp }),

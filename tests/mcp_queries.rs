@@ -24,9 +24,9 @@ fn advertised_default(client: &mut McpClient, tool: &str, field: &str) -> Value 
 }
 
 #[test]
-fn completed_limit_matches_the_mode_and_preserves_explicit_values() {
+fn completed_limit_defaults_to_fifty_and_preserves_explicit_values() {
     let server = MockServer::start();
-    let [python, cli, custom] = ["100", "50", "7"].map(|limit| {
+    let [default, custom] = ["50", "7"].map(|limit| {
         server.mock(|when, then| {
             when.method(GET)
                 .path(v2("/project/all/completedInAll/"))
@@ -34,16 +34,13 @@ fn completed_limit_matches_the_mode_and_preserves_explicit_values() {
             then.status(200).json_body(json!([]));
         })
     });
-    let mut plain = McpBuilder::new(&server).start();
-    let mut extended = McpBuilder::new(&server).extended().start();
-    for (client, expected, request) in [(&mut plain, 100, python), (&mut extended, 50, cli)] {
-        assert_eq!(advertised_default(client, "list_tasks", "limit"), expected);
-        client
-            .call_tool("list_tasks", json!({"status": "completed"}))
-            .ok();
-        request.assert();
-    }
-    extended
+    let mut client = common::start(&server);
+    assert_eq!(advertised_default(&mut client, "list_tasks", "limit"), 50);
+    client
+        .call_tool("list_tasks", json!({"status": "completed"}))
+        .ok();
+    default.assert();
+    client
         .call_tool("list_tasks", json!({"status": "completed", "limit": "7"}))
         .ok();
     custom.assert();
@@ -57,14 +54,10 @@ fn habit_history_uses_the_utc_window_only_for_the_cli_default() {
         then.respond_with(echo_body);
     });
     let local = TimeZone::get("Pacific/Kiritimati").unwrap();
-    let builder = || McpBuilder::new(&server).env("TICKTICK_TIMEZONE", "Pacific/Kiritimati");
-    let mut plain = builder().start();
-    let mut extended = builder().extended().start();
-    assert_eq!(
-        advertised_default(&mut plain, "habit_log", "after"),
-        "today"
-    );
-    let default = advertised_default(&mut extended, "habit_log", "after");
+    let mut client = McpBuilder::new(&server)
+        .env("TICKTICK_TIMEZONE", "Pacific/Kiritimati")
+        .start();
+    let default = advertised_default(&mut client, "habit_log", "after");
     assert_eq!(default, "30 days ago");
     let check = |client: &mut McpClient, after: Option<Value>, zone: &TimeZone, days: i64| {
         let mut args = json!({"habits": ["bbbbbbbbbbbbbbbbbbbbbbbb"]});
@@ -82,11 +75,10 @@ fn habit_history_uses_the_utc_window_only_for_the_cli_default() {
         let sent = client.call_tool("habit_log", args).ok().json()["afterStamp"].to_string();
         assert!([before, stamp()].contains(&sent), "{sent}");
     };
-    check(&mut plain, None, &local, 0);
-    check(&mut extended, None, &TimeZone::UTC, 30);
-    check(&mut extended, Some(default), &TimeZone::UTC, 30);
-    check(&mut extended, Some(json!("today")), &local, 0);
-    query.assert_calls(4);
+    check(&mut client, None, &TimeZone::UTC, 30);
+    check(&mut client, Some(default), &TimeZone::UTC, 30);
+    check(&mut client, Some(json!("today")), &local, 0);
+    query.assert_calls(3);
 }
 
 #[test]
@@ -95,7 +87,7 @@ fn null_is_not_an_omitted_query_parameter() {
     let api = server.mock(|_, then| {
         then.status(500);
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     for (tool, args) in [
         ("list_tasks", json!({"status": "completed", "limit": null})),
         ("habit_log", json!({"habits": ["Read"], "after": null})),
@@ -118,7 +110,7 @@ fn events_default_to_seven_days_each_side_of_utc_today() {
         when.method(POST).path(v2("/calendar/bind/events/all"));
         then.respond_with(echo_body);
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     let today = || Timestamp::now().as_second() / 86_400;
     let before = today();
     let range = client.call_tool("query_events", json!({})).ok().json();
@@ -148,7 +140,7 @@ fn focus_defaults_to_both_types_over_the_last_thirty_days() {
                 .build()
         });
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     let before = Timestamp::now().as_second();
     let log = client.call_tool("query_focus_log", json!({})).ok().json();
     let after = Timestamp::now().as_second();
@@ -184,7 +176,7 @@ fn calendar_ends_at_supplied_midnight_and_focus_at_next_midnight() {
             .query_param("to", "2028-03-01T00:00:00.000+0000");
         then.status(200).json_body(json!([{"id": "f1"}]));
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     let dates = json!({"from_date": "2028-02-28", "to_date": "2028-02-29"});
     client.call_tool("query_events", dates.clone()).ok();
     let log = client.call_tool("query_focus_log", dates).ok().json();
@@ -199,7 +191,7 @@ fn malformed_or_impossible_dates_fail_before_any_request() {
     let api = server.mock(|_, then| {
         then.status(500);
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     for (tool, field, value) in [
         ("query_events", "from_date", "2026-02-29"),
         ("query_focus_log", "to_date", "today"),
@@ -232,7 +224,7 @@ fn profile_fills_only_missing_fields_and_settings_include_web_preferences() {
             .query_param("includeWeb", "true");
         then.status(200).json_body(json!({"web": {"weekStart": 1}}));
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     assert_eq!(
         client.call_tool("get_profile", json!({})).ok().json(),
         json!({"name": "Alex", "points": 3, "pro": true})
@@ -250,7 +242,6 @@ fn account_queries_require_a_v2_session() {
         then.status(500);
     });
     let mut client = McpBuilder::new(&server)
-        .extended()
         .env("TICKTICK_V2_SESSION_TOKEN", "")
         .start();
     for tool in ["query_events", "get_profile", "get_settings"] {
