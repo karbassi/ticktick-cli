@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `add_task` accepts `dry_run: true` to preview a task without writing, even for an uncached Inbox. This works over stdio and HTTP.
+
 ## [1.0.0-rc.7]
 
 ### Added
