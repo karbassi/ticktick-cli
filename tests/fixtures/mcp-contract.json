@@ -222,6 +222,19 @@
             ],
             "default": null,
             "description": "Reminder triggers, e.g. [\"TRIGGER:PT0S\"] (at due time) or\n[\"TRIGGER:-PT15M\"] (15 min before). Omit to get the default when the task\nhas a date: at the due time for timed tasks, 9am for all-day tasks. Pass\n[] for no reminder."
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the task body without creating it. Named projects and columns may require reads.",
+            "type": "boolean"
+          },
+          "repeat": {
+            "default": null,
+            "description": "Recurrence rule, e.g. \"RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=TH\".",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -379,6 +392,19 @@
             ],
             "default": null,
             "description": "Replace all reminders with these triggers, e.g. [\"TRIGGER:PT0S\"].\nPass [] to remove all reminders. Omit to leave reminders unchanged."
+          },
+          "repeat": {
+            "default": null,
+            "description": "Set a recurrence rule. Omit to leave the current rule unchanged.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clear_repeat": {
+            "default": false,
+            "description": "Remove the recurrence rule. Mutually exclusive with repeat.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -389,7 +415,7 @@
     },
     {
       "name": "complete_task",
-      "description": "Mark one or more tasks as complete.\n\nPass `task_id` for a single task, or `task_ids` for several. Several tasks are\ncompleted with the batch endpoint in chunks of 50 instead of one request each.",
+      "description": "Mark one or more tasks as complete.\n\nPass `task_id` for a single task, or `task_ids` for several. Several tasks are completed with the batch endpoint in chunks of 50 instead of one request each.\n\nFor recurring tasks, complete each occurrence once. If the result is uncertain, read the task and its history before retrying.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

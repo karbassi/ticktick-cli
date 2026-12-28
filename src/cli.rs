@@ -218,8 +218,8 @@ Examples:
     /// Run an MCP server exposing TickTick tools and resources
     ///
     /// Serves the Model Context Protocol over stdio (default) or streamable
-    /// HTTP at /mcp. Tool names and parameters match the Python ticktick-mcp
-    /// server, so it is a drop-in replacement.
+    /// HTTP at /mcp. Callers can use the Python ticktick-mcp tool names
+    /// and preview a task with add_task before creating it.
     ///
     /// Auth comes from TICKTICK_ACCESS_TOKEN (or the stored login) and, for
     /// v2 tools, TICKTICK_V2_SESSION_TOKEN; no config file is needed.

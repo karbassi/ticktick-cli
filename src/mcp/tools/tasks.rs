@@ -63,6 +63,9 @@ pub struct TaskRefParams {
 pub struct AddTaskParams {
     /// Task title (required).
     pub title: String,
+    /// Preview the task body without creating it. Named projects and columns may require reads.
+    #[serde(default)]
+    pub dry_run: bool,
     /// Project name or ID. Supports fuzzy matching. Omit for inbox.
     #[serde(default)]
     pub project: Option<String>,
@@ -75,6 +78,9 @@ pub struct AddTaskParams {
     /// Duration like "1h", "30m", "1h30m". Requires a start or due date with a time.
     #[serde(default)]
     pub duration: Option<String>,
+    /// Recurrence rule, e.g. "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=TH".
+    #[serde(default)]
+    pub repeat: Option<String>,
     /// Priority level: "none" (default), "low", "medium", "high".
     #[serde(default = "default_priority")]
     pub priority: String,
@@ -120,6 +126,12 @@ pub struct EditTaskParams {
     /// New start date.
     #[serde(default)]
     pub start: Option<String>,
+    /// Set a recurrence rule. Omit to leave the current rule unchanged.
+    #[serde(default)]
+    pub repeat: Option<String>,
+    /// Remove the recurrence rule. Mutually exclusive with repeat.
+    #[serde(default)]
+    pub clear_repeat: bool,
     /// New priority: "none", "low", "medium", "high".
     #[serde(default)]
     pub priority: Option<String>,
@@ -253,20 +265,42 @@ fn project_tasks(ids: &[String]) -> Vec<Value> {
     per_project.concat()
 }
 
+fn repeat_flag(repeat: Option<String>, clear: bool) -> Result<Option<Option<String>>, String> {
+    match (repeat, clear) {
+        (Some(_), true) => Err("pass either repeat or clear_repeat, not both".to_string()),
+        (Some(rule), false) if rule.trim().is_empty() => {
+            Err("repeat cannot be blank; expected a rule such as RRULE:FREQ=DAILY".to_string())
+        }
+        (Some(rule), false) => Ok(Some(Some(rule))),
+        (None, true) => Ok(Some(None)),
+        (None, false) => Ok(None),
+    }
+}
+
 fn add_task(p: AddTaskParams) -> Result<Value, String> {
     let mut fields = TaskFields {
         title: Some(p.title),
+        repeat_flag: repeat_flag(p.repeat, false)?,
         ..Default::default()
     };
     let project = nonempty(p.project);
     if let Some(ref project) = project {
-        fields.project_id = Some(resolve_project_id(project)?);
+        // Resolving an uncached inbox normally creates and deletes a probe task.
+        fields.project_id = Some(if p.dry_run && project.eq_ignore_ascii_case("inbox") {
+            config::get_inbox_project_id().unwrap_or_else(|| "inbox".to_string())
+        } else {
+            resolve_project_id(project)?
+        });
     }
     if let Some(column) = nonempty(p.column) {
         let Some(ref pid) = fields.project_id else {
             return Err("column requires project".to_string());
         };
-        fields.column_id = Some(resolve_column_id(pid, &column)?);
+        fields.column_id = Some(if p.dry_run && pid == "inbox" {
+            column
+        } else {
+            resolve_column_id(pid, &column)?
+        });
     }
 
     let priority = priority_value(&p.priority)?;
@@ -356,12 +390,19 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
 
     let mut body = json!({});
     fields.apply_to(&mut body);
+    if p.dry_run {
+        body["dryRun"] = json!(true);
+        return Ok(body);
+    }
     util::v1_post("/task", &body)
 }
 
 fn edit_task(p: EditTaskParams) -> Result<Value, String> {
+    let mut fields = TaskFields {
+        repeat_flag: repeat_flag(p.repeat, p.clear_repeat)?,
+        ..Default::default()
+    };
     let pid = resolve_project_id(&p.project)?;
-    let mut fields = TaskFields::default();
     if let Some(column) = nonempty(p.column) {
         fields.column_id = Some(resolve_column_id(&pid, &column)?);
     }
@@ -514,11 +555,11 @@ impl TickTickServer {
     }
 
     #[tool(
-        description = "Mark one or more tasks as complete.\n\nPass `task_id` for a single task, or `task_ids` for several. Several tasks are completed with the batch endpoint in chunks of 50 instead of one request each.",
+        description = "Mark one or more tasks as complete.\n\nPass `task_id` for a single task, or `task_ids` for several. Several tasks are completed with the batch endpoint in chunks of 50 instead of one request each.\n\nFor recurring tasks, complete each occurrence once. If the result is uncertain, read the task and its history before retrying.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
-            idempotent_hint = true,
+            idempotent_hint = false,
             open_world_hint = true
         )
     )]
