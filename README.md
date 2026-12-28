@@ -360,6 +360,8 @@ Use `ticktick-cli mcp --extended` (or `"args": ["mcp", "--extended"]` in a clien
 | Tool | Additional behavior with `--extended` |
 | --- | --- |
 | `add_task` | Set `dry_run: true` to preview the request with `dryRun: true`. Project and column names can trigger lookups. An uncached inbox stays `inbox` and its column stays unresolved, avoiding the temporary inbox probe. |
+| `focus_start` | Start a pomodoro (default 25 minutes) or stopwatch with `mode` (`pomo` or `stopwatch`). Optional `duration_minutes` for pomodoros and `task_id` for either mode. Requires a v2 session. |
+| `focus_pause`, `focus_resume`, `focus_stop` | Control the current timer. Stop sends the CLI's drop and exit operations. To record historical work, use `focus_save`. |
 
 ### stdio (default)
 
