@@ -37,7 +37,20 @@ use tokio::sync::watch;
 #[derive(Clone)]
 pub struct TickTickServer {
     tool_router: ToolRouter<Self>,
-    extended: bool,
+}
+
+impl Default for TickTickServer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TickTickServer {
+    pub fn new() -> Self {
+        Self {
+            tool_router: tools::router(),
+        }
+    }
 }
 
 type ReadFn = fn() -> Result<Value, String>;
@@ -157,19 +170,6 @@ impl ServerHandler for TickTickServer {
             return Ok(util::tool_error(format!("Unknown tool: {name}")).into());
         };
         if let Some(args) = request.arguments.as_mut() {
-            // Serde knows about both modes. Don't let a direct call bypass tools/list.
-            if let Some(props) = tool
-                .input_schema
-                .get("properties")
-                .and_then(Value::as_object)
-                && let Some(key) = args.keys().find(|key| !props.contains_key(*key))
-            {
-                return Ok(util::tool_error(format!(
-                    "Unknown parameter '{key}' for {}",
-                    request.name
-                ))
-                .into());
-            }
             coerce::coerce_arguments(&tool.input_schema, args);
         }
         let output_schema = tool.output_schema.clone();
@@ -223,7 +223,6 @@ impl ServerHandler for TickTickServer {
 }
 
 pub struct McpOptions {
-    pub extended: bool,
     pub http: bool,
     pub host: Option<String>,
     pub port: Option<u16>,
@@ -315,20 +314,15 @@ pub fn run(opts: McpOptions) -> Result<(), String> {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
-    let extended = opts.extended;
     let transport = transport(opts)?;
-    let server = TickTickServer {
-        tool_router: tools::router(extended),
-        extended,
-    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("failed to start async runtime: {e}"))?;
     let result = runtime.block_on(async move {
         match transport {
-            Transport::Stdio => serve_stdio(server).await,
-            Transport::Http { host, port } => serve_http(&host, port, server).await,
+            Transport::Stdio => serve_stdio().await,
+            Transport::Http { host, port } => serve_http(&host, port).await,
         }
     });
     // Dropping the runtime would wait for blocking tool bodies without limit.
@@ -336,8 +330,8 @@ pub fn run(opts: McpOptions) -> Result<(), String> {
     result
 }
 
-async fn serve_stdio(server: TickTickServer) -> Result<(), String> {
-    let service = server
+async fn serve_stdio() -> Result<(), String> {
+    let service = TickTickServer::new()
         .serve(rmcp::transport::stdio())
         .await
         .map_err(|e| format!("MCP stdio startup failed: {e}"))?;
@@ -348,7 +342,7 @@ async fn serve_stdio(server: TickTickServer) -> Result<(), String> {
     Ok(())
 }
 
-async fn serve_http(host: &str, port: u16, server: TickTickServer) -> Result<(), String> {
+async fn serve_http(host: &str, port: u16) -> Result<(), String> {
     let ip = if host == "localhost" {
         "127.0.0.1"
     } else {
@@ -375,6 +369,7 @@ async fn serve_http(host: &str, port: u16, server: TickTickServer) -> Result<(),
     let cancel = config.cancellation_token.clone();
     let mut sessions = LocalSessionManager::default();
     sessions.session_config.keep_alive = Some(session_timeout()?);
+    let server = TickTickServer::new();
     let service =
         StreamableHttpService::new(move || Ok(server.clone()), Arc::new(sessions), config);
     let in_flight = InFlight::default();

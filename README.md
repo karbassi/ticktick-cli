@@ -347,19 +347,20 @@ When the token expires, you'll see a "v2 session expired" error with instruction
 
 ## MCP server
 
-`ticktick-cli mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server. It is a drop-in replacement for the Python `ticktick-mcp` server: tool names, parameter names and types are the same, so clients that call `mcp__ticktick__<tool>` keep working. It also serves the resources `ticktick://projects`, `ticktick://tags`, `ticktick://settings` and `ticktick://profile`.
+`ticktick-cli mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server. Existing Python `ticktick-mcp` tool and parameter names are supported. It also serves the resources `ticktick://projects`, `ticktick://tags`, `ticktick://settings` and `ticktick://profile`.
 
 Auth comes from the environment, so no config file is needed: `TICKTICK_ACCESS_TOKEN` (or a stored `login`) for the Open API, and `TICKTICK_V2_SESSION_TOKEN` for tools that use the v2 API. To refresh an expired env access token, also set `TICKTICK_REFRESH_TOKEN`, `TICKTICK_CLIENT_ID` and `TICKTICK_CLIENT_SECRET`; the refreshed token is kept in memory for the life of the server. An env access token never uses config.json's tokens, v2 cookie or account timezone; its inbox ID is cached in config.json under a fingerprint of the token.
 
 Dates without a `timezone` use `TICKTICK_TIMEZONE` (IANA name) if set, else the system zone.
 
-### CLI extensions
+### Task previews
 
-Use `ticktick-cli mcp --extended` (or `"args": ["mcp", "--extended"]` in a client) to opt in on either transport. Plain `mcp` keeps the Python tool contract. Restart the client after switching modes so it refreshes its tools.
+Pass `dry_run: true` to `add_task` to inspect the request without creating a task. The result includes `dryRun: true`. Project and column names can trigger lookups. An uncached Inbox stays `inbox` and its column stays unresolved to avoid writing a temporary probe task.
 
-| Tool | Additional behavior with `--extended` |
+### Task dates and content
+
+| Tool | Usage |
 | --- | --- |
-| `add_task` | Set `dry_run: true` to preview the request with `dryRun: true`. Project and column names can trigger lookups. An uncached inbox stays `inbox` and its column stays unresolved, avoiding the temporary inbox probe. |
 | `edit_task` | Set `start` with `duration` (e.g. `30m`) to compute `due`. Replace the checklist with `items` (all unchecked) or remove it with `[]`. Use `clear_content` or `clear_desc` to remove the corresponding text. |
 
 For `add_task` and `edit_task`, a time on either `start` or `due` makes the task timed. You can set `all_day` explicitly even without dates. With `duration`, supply a timed `start` and omit `due`. For compatibility, `add_task` also accepts a timed `due` as the start when `start` is omitted.

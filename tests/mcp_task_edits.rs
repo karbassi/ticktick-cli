@@ -1,6 +1,6 @@
 mod common;
 
-use common::{HEX_PROJECT, McpBuilder, v1};
+use common::{HEX_PROJECT, v1};
 use httpmock::prelude::*;
 use serde_json::json;
 
@@ -16,7 +16,7 @@ fn duration_crosses_midnight_in_the_requested_zone_without_adding_reminders() {
         }));
         then.status(200).json_body(json!({"id":"t1"}));
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     c.call_tool(
         "edit_task",
         json!({
@@ -29,9 +29,9 @@ fn duration_crosses_midnight_in_the_requested_zone_without_adding_reminders() {
 }
 
 #[test]
-fn extended_edits_infer_all_day_from_start_unless_explicitly_overridden() {
+fn edits_infer_all_day_from_start_unless_explicitly_overridden() {
     let server = MockServer::start();
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     for (id, patch, expected) in [
         (
             "timed",
@@ -90,7 +90,7 @@ fn checklist_edits_clear_only_the_requested_text_fields() {
         }));
         then.status(200).json_body(json!({"id":"t2"}));
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     c.call_tool(
         "edit_task",
         json!({
@@ -117,7 +117,7 @@ fn invalid_edits_fail_before_an_inbox_probe() {
         when.any_request();
         then.status(500);
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     for (mut args, field) in [
         (json!({"clear_content":true,"content":"x"}), "content"),
         (json!({"clear_desc":true,"desc":"x"}), "desc"),
@@ -149,68 +149,48 @@ fn invalid_edits_fail_before_an_inbox_probe() {
 }
 
 #[test]
-fn mixed_dates_use_the_timed_start_only_in_extended_mode() {
-    for (extended, all_day, reminder) in [
-        (false, true, "TRIGGER:P0DT9H0M0S"),
-        (true, false, "TRIGGER:PT0S"),
-    ] {
-        let server = MockServer::start();
-        let mut c = if extended {
-            McpBuilder::new(&server).extended().start()
-        } else {
-            common::start(&server)
-        };
-        let create = server.mock(|when, then| {
-            when.method(POST).path(v1("/task")).json_body(json!({
-                "title":"Plan", "startDate":"2027-01-01T11:00:00.000-0600",
-                "dueDate":"2027-01-02T00:00:00.000-0600",
-                "isAllDay":all_day, "reminders":[reminder]
-            }));
-            then.status(200).json_body(json!({"id":"t1"}));
-        });
-        let edit = server.mock(|when, then| {
-            when.method(POST).path(v1("/task/t1")).json_body(json!({
-                "taskId":"t1", "projectId":HEX_PROJECT,
-                "startDate":"2027-01-01T11:00:00.000-0600",
-                "dueDate":"2027-01-02T00:00:00.000-0600", "isAllDay":all_day
-            }));
-            then.status(200).json_body(json!({"id":"t1"}));
-        });
-        c.call_tool(
-            "add_task",
-            json!({
-                "title":"Plan", "start":"2027-01-01T11:00", "due":"2027-01-02"
-            }),
-        )
-        .ok();
-        c.call_tool(
-            "edit_task",
-            json!({
-                "task_id":"t1", "project":HEX_PROJECT,
-                "start":"2027-01-01T11:00", "due":"2027-01-02"
-            }),
-        )
-        .ok();
-        create.assert();
-        edit.assert();
-    }
+fn mixed_dates_use_the_timed_start_for_creation_and_edits() {
+    let server = MockServer::start();
+    let mut c = common::start(&server);
+    let create = server.mock(|when, then| {
+        when.method(POST).path(v1("/task")).json_body(json!({
+            "title":"Plan", "startDate":"2027-01-01T11:00:00.000-0600",
+            "dueDate":"2027-01-02T00:00:00.000-0600",
+            "isAllDay":false, "reminders":["TRIGGER:PT0S"]
+        }));
+        then.status(200).json_body(json!({"id":"t1"}));
+    });
+    let edit = server.mock(|when, then| {
+        when.method(POST).path(v1("/task/t1")).json_body(json!({
+            "taskId":"t1", "projectId":HEX_PROJECT,
+            "startDate":"2027-01-01T11:00:00.000-0600",
+            "dueDate":"2027-01-02T00:00:00.000-0600", "isAllDay":false
+        }));
+        then.status(200).json_body(json!({"id":"t1"}));
+    });
+    c.call_tool(
+        "add_task",
+        json!({
+            "title":"Plan", "start":"2027-01-01T11:00", "due":"2027-01-02"
+        }),
+    )
+    .ok();
+    c.call_tool(
+        "edit_task",
+        json!({
+            "task_id":"t1", "project":HEX_PROJECT,
+            "start":"2027-01-01T11:00", "due":"2027-01-02"
+        }),
+    )
+    .ok();
+    create.assert();
+    edit.assert();
 }
 
 #[test]
-fn extended_creation_keeps_an_explicit_all_day_without_adding_a_reminder() {
+fn creation_keeps_an_explicit_all_day_without_adding_a_reminder() {
     let server = MockServer::start();
-    let create = server.mock(|when, then| {
-        when.method(POST)
-            .path(v1("/task"))
-            .json_body(json!({"title":"Plan"}));
-        then.status(200).json_body(json!({"id":"t1"}));
-    });
-    let mut legacy = common::start(&server);
-    legacy
-        .call_tool("add_task", json!({"title":"Plan","all_day":true}))
-        .ok();
-    create.assert();
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     for all_day in [true, false] {
         let preview = c
             .call_tool(
@@ -229,13 +209,13 @@ fn extended_creation_keeps_an_explicit_all_day_without_adding_a_reminder() {
 }
 
 #[test]
-fn extended_creation_rejects_duration_with_both_dates_before_inbox_resolution() {
+fn creation_rejects_duration_with_both_dates_before_inbox_resolution() {
     let server = MockServer::start();
     let api = server.mock(|when, then| {
         when.any_request();
         then.status(500);
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let error = c.call_tool(
         "add_task",
         json!({
@@ -294,7 +274,7 @@ fn cli_and_mcp_clear_text_with_empty_strings_but_dates_with_null() {
         "{}",
         String::from_utf8_lossy(&cli.stderr)
     );
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     c.call_tool(
         "edit_task",
         json!({
