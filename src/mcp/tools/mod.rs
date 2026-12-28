@@ -30,18 +30,8 @@ pub fn output_schemas() -> Map<String, Value> {
     serde_json::from_str(OUTPUT_SCHEMAS).expect("output_schemas.json is a JSON object")
 }
 
-pub fn router(extended: bool) -> ToolRouter<TickTickServer> {
+pub fn router() -> ToolRouter<TickTickServer> {
     let mut router = routes();
-    if extended {
-        router += TickTickServer::focus_timers_router();
-    } else {
-        for route in router.map.values_mut() {
-            let schema = Arc::make_mut(&mut route.attr.input_schema);
-            if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
-                props.retain(|_, prop| prop.get("x-cli").is_none());
-            }
-        }
-    }
     for (name, schema) in output_schemas() {
         let Value::Object(schema) = schema else {
             panic!("output schema for {name} is not an object");
@@ -88,6 +78,7 @@ fn routes() -> ToolRouter<TickTickServer> {
         + TickTickServer::countdowns_router()
         + TickTickServer::filters_router()
         + TickTickServer::focus_router()
+        + TickTickServer::focus_timers_router()
         + TickTickServer::folders_router()
         + TickTickServer::habits_router()
         + TickTickServer::search_router()

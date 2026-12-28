@@ -222,6 +222,11 @@
             ],
             "default": null,
             "description": "Reminder triggers, e.g. [\"TRIGGER:PT0S\"] (at due time) or\n[\"TRIGGER:-PT15M\"] (15 min before). Omit to get the default when the task\nhas a date: at the due time for timed tasks, 9am for all-day tasks. Pass\n[] for no reminder."
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the task body without creating it. Named projects and columns may require reads.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2011,6 +2016,61 @@
     {
       "name": "list_countdowns",
       "description": "List all countdowns (birthdays, anniversaries, events).\n\nRead-only: the official API has no create, update, or delete for countdowns.\nEach countdown has an id, name, date (YYYYMMDD integer), repeatFlag, reminders,\nand display settings.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "focus_start",
+      "description": "Start a live pomodoro or stopwatch, optionally linked to a task. Requires a v2 session token.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "duration_minutes": {
+            "default": 25,
+            "description": "Pomodoro duration in whole minutes (default 25). Ignored for a stopwatch.",
+            "type": "integer"
+          },
+          "mode": {
+            "default": "pomo",
+            "description": "Timer mode: \"pomo\" (default) or \"stopwatch\".",
+            "type": "string"
+          },
+          "task_id": {
+            "default": null,
+            "description": "Optional ID of the task to focus on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "focus_pause",
+      "description": "Pause the current live focus timer. Requires a v2 session token.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "focus_resume",
+      "description": "Resume the paused focus timer. Requires a v2 session token.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "focus_stop",
+      "description": "Stop the current focus timer by dropping and exiting it. Requires a v2 session token.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

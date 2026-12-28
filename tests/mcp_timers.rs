@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{McpBuilder, SESSION_TOKEN, v2};
+use common::{SESSION_TOKEN, v2};
 use httpmock::prelude::*;
 use serde_json::{Value, json};
 
@@ -41,7 +41,7 @@ fn start_defaults_to_a_25_minute_pomodoro_without_a_status_lookup() {
             });
         then.status(200).json_body(json!({}));
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     client.call_tool("focus_start", json!({})).ok();
     status.assert_calls(0);
     start.assert();
@@ -63,7 +63,7 @@ fn start_converts_minutes_to_milliseconds_and_omits_duration_for_a_stopwatch() {
             .body_excludes("duration");
         then.status(200).json_body(json!({}));
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     client
         .call_tool(
             "focus_start",
@@ -87,7 +87,7 @@ fn invalid_timer_arguments_do_not_start_a_session() {
         when.any_request();
         then.status(200).json_body(json!({}));
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     for (args, field) in [
         (json!({"mode":"unknown"}), "mode"),
         (json!({"duration_minutes":0}), "duration_minutes"),
@@ -107,7 +107,7 @@ fn invalid_timer_arguments_do_not_start_a_session() {
 fn pause_resume_and_stop_target_the_current_session() {
     let server = MockServer::start();
     let status = timer(&server, json!({"sid":"session-2","taskId":"task-3"}));
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     for (name, ops, time_field) in [
         (
             "focus_pause",
@@ -147,7 +147,7 @@ fn no_active_session_sends_no_control_operation() {
         when.method(POST);
         then.status(200).json_body(json!({}));
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     for name in ["focus_pause", "focus_resume", "focus_stop"] {
         let res = client.call_tool(name, json!({}));
         assert!(
@@ -167,7 +167,7 @@ fn expired_session_on_the_control_host_gives_the_mcp_auth_hint() {
         when.method(POST).path(CONTROL);
         then.status(401);
     });
-    let mut client = McpBuilder::new(&server).extended().start();
+    let mut client = common::start(&server);
     let res = client.call_tool("focus_start", json!({}));
     assert!(
         res.is_error && res.text.contains("TICKTICK_V2_SESSION_TOKEN"),

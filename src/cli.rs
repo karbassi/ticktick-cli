@@ -220,8 +220,8 @@ Examples:
     /// Run an MCP server exposing TickTick tools and resources
     ///
     /// Serves the Model Context Protocol over stdio (default) or streamable
-    /// HTTP at /mcp. Tool names and parameters match the Python ticktick-mcp
-    /// server by default. Use --extended to opt in to CLI features.
+    /// HTTP at /mcp. Callers can use the Python ticktick-mcp tool names
+    /// and preview a task with add_task before creating it.
     ///
     /// Auth comes from TICKTICK_ACCESS_TOKEN (or the stored login) and, for
     /// v2 tools, TICKTICK_V2_SESSION_TOKEN; no config file is needed.
@@ -237,10 +237,6 @@ Examples:
   ticktick-cli mcp --http --port 9000       # another port
 ")]
     Mcp {
-        /// Enable tools and parameters beyond the Python MCP contract
-        #[arg(long)]
-        extended: bool,
-
         /// Serve streamable HTTP instead of stdio
         #[arg(long)]
         http: bool,
@@ -3520,17 +3516,9 @@ pub fn run() -> Result<(), String> {
             crate::output::success(&data);
             Ok(())
         }
-        Commands::Mcp {
-            extended,
-            http,
-            host,
-            port,
-        } => crate::mcp::run(crate::mcp::McpOptions {
-            extended,
-            http,
-            host,
-            port,
-        }),
+        Commands::Mcp { http, host, port } => {
+            crate::mcp::run(crate::mcp::McpOptions { http, host, port })
+        }
         Commands::Init { local, force } => {
             let path = crate::config::init(local, force)?;
             crate::output::success(&serde_json::json!({"path": path.display().to_string()}));
