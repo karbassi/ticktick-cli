@@ -360,6 +360,9 @@ Use `ticktick-cli mcp --extended` (or `"args": ["mcp", "--extended"]` in a clien
 | Tool | Additional behavior with `--extended` |
 | --- | --- |
 | `add_task` | Set `dry_run: true` to preview the request with `dryRun: true`. Project and column names can trigger lookups. An uncached inbox stays `inbox` and its column stays unresolved, avoiding the temporary inbox probe. |
+| `list_projects`, `edit_project` | Use `archived: true` to list only closed projects. Set `kind` on edit to change the project type. |
+| `archive_projects`, `unarchive_projects` | Pass `projects` as a list of names or IDs. These operations set the closed flag and keep the tasks. |
+| `unarchive_habits` | Pass `habits` as a list of names or IDs. Restores the complete records with active status (v2). |
 
 ### stdio (default)
 
