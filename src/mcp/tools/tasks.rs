@@ -13,9 +13,9 @@ use crate::api::task::{
 use crate::config;
 use crate::mcp::TickTickServer;
 use crate::mcp::util::{
-    self, ParsedDateTime, ToolResult, api_date, as_list, canonical_timezone, nonempty,
-    parse_datetime_in, parse_duration, priority_value, resolve_column_id, resolve_project_id,
-    resolve_project_ids, run,
+    self, ParsedDateTime, ToolResult, as_list, canonical_timezone, nonempty, parse_datetime_in,
+    parse_duration, priority_value, resolve_column_id, resolve_project_id, resolve_project_ids,
+    run,
 };
 use jiff::tz::TimeZone;
 
@@ -136,12 +136,32 @@ pub struct EditTaskParams {
     /// New plain text description.
     #[serde(default)]
     pub desc: Option<String>,
+    /// Remove the markdown content. Mutually exclusive with content.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub clear_content: bool,
+    /// Remove the description. Mutually exclusive with desc.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub clear_desc: bool,
+    /// Replace the checklist with these unchecked items. Pass [] to remove all items.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub items: Option<Vec<String>>,
     /// Set to true to remove the due date.
     #[serde(default)]
     pub clear_due: bool,
     /// Set to true to remove the start date.
     #[serde(default)]
     pub clear_start: bool,
+    /// Compute the due date from a timed start, e.g. "30m" or "1h30m". Omit due.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub duration: Option<String>,
+    /// Explicitly set whether the task is all-day.
+    #[serde(default)]
+    #[schemars(extend("x-cli" = true))]
+    pub all_day: Option<bool>,
     /// IANA timezone for date interpretation.
     #[serde(default)]
     pub timezone: Option<String>,
@@ -197,6 +217,17 @@ pub struct SetSubtaskParams {
     pub parent_id: String,
     /// The project name or ID containing both tasks.
     pub project: String,
+}
+
+fn checklist_items(titles: Vec<String>) -> Vec<ChecklistItem> {
+    titles
+        .into_iter()
+        .map(|title| ChecklistItem {
+            title,
+            status: 0,
+            ..Default::default()
+        })
+        .collect()
 }
 
 fn tasks_of(data: Value) -> Vec<Value> {
@@ -295,18 +326,7 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
     if p.desc.is_some() {
         fields.desc = Some(p.desc);
     }
-    if let Some(items) = p.items.filter(|i| !i.is_empty()) {
-        fields.items = Some(
-            items
-                .into_iter()
-                .map(|title| ChecklistItem {
-                    title,
-                    status: 0,
-                    ..Default::default()
-                })
-                .collect(),
-        );
-    }
+    fields.items = p.items.filter(|i| !i.is_empty()).map(checklist_items);
 
     let tz = timezone(p.timezone)?;
     let due = nonempty(p.due);
@@ -376,44 +396,63 @@ fn add_task(p: AddTaskParams) -> Result<Value, String> {
     util::v1_post("/task", &body)
 }
 
+fn text_edit(
+    field: &str,
+    value: Option<String>,
+    clear: bool,
+) -> Result<Option<Option<String>>, String> {
+    match (value, clear) {
+        (Some(_), true) => Err(format!("pass either {field} or clear_{field}, not both")),
+        (None, true) => Ok(Some(None)),
+        (value, false) => Ok(value.map(Some)),
+    }
+}
+
 fn edit_task(p: EditTaskParams) -> Result<Value, String> {
-    let pid = resolve_project_id(&p.project)?;
-    let mut fields = TaskFields::default();
-    if let Some(column) = nonempty(p.column) {
-        fields.column_id = Some(resolve_column_id(&pid, &column)?);
-    }
-    fields.title = p.title;
-    fields.tags = p.tags;
-    if p.content.is_some() {
-        fields.content = Some(p.content);
-    }
-    if p.desc.is_some() {
-        fields.desc = Some(p.desc);
-    }
-    if let Some(priority) = p.priority {
-        fields.priority = Some(priority_value(&priority)?);
+    if p.duration.is_some() && (p.due.is_some() || p.clear_due || p.clear_start) {
+        return Err("duration conflicts with due, clear_due or clear_start".to_string());
     }
 
-    let tz = timezone(p.timezone)?;
+    let mut fields = TaskFields {
+        title: p.title,
+        tags: p.tags,
+        content: text_edit("content", p.content, p.clear_content)?,
+        desc: text_edit("desc", p.desc, p.clear_desc)?,
+        items: p.items.map(checklist_items),
+        priority: p.priority.as_deref().map(priority_value).transpose()?,
+        reminders: p.reminders,
+        time_zone: timezone(p.timezone)?,
+        is_all_day: p.all_day,
+        ..Default::default()
+    };
     if p.clear_due {
         fields.due_date = Some(DateField::Clear);
     } else if let Some(due) = nonempty(p.due) {
-        let zone = util::zone(tz.as_deref())?;
+        let zone = util::zone(fields.time_zone.as_deref())?;
         let parsed = parse_datetime_in(&due, &zone)?;
         fields.due_date = Some(DateField::Set(parsed.to_api_string_in(&zone)?));
-        fields.is_all_day = Some(parsed.is_all_day());
+        fields.is_all_day.get_or_insert(parsed.is_all_day());
     }
     if p.clear_start {
         fields.start_date = Some(DateField::Clear);
     } else if let Some(start) = nonempty(p.start) {
-        let zone = util::zone(tz.as_deref())?;
-        fields.start_date = Some(DateField::Set(api_date(&start, &zone)?));
+        let zone = util::zone(fields.time_zone.as_deref())?;
+        let parsed = parse_datetime_in(&start, &zone)?;
+        fields.start_date = Some(DateField::Set(parsed.to_api_string_in(&zone)?));
+        if let Some(duration) = p.duration {
+            let end = parsed.add_duration(&parse_duration(&duration)?)?;
+            fields.due_date = Some(DateField::Set(end.to_api_string_in(&zone)?));
+            fields.is_all_day.get_or_insert(false);
+        }
+    } else if p.duration.is_some() {
+        return Err("duration requires start with a time (YYYY-MM-DDTHH:MM)".to_string());
     }
-    if let Some(tz) = tz {
-        fields.time_zone = Some(tz);
-    }
-    fields.reminders = p.reminders;
 
+    // Resolving an uncached inbox can create a probe task, so validate first.
+    let pid = resolve_project_id(&p.project)?;
+    if let Some(column) = nonempty(p.column) {
+        fields.column_id = Some(resolve_column_id(&pid, &column)?);
+    }
     let mut body = json!({ "taskId": p.task_id, "projectId": pid });
     fields.apply_to(&mut body);
     util::v1_post(&format!("/task/{}", p.task_id), &body)
