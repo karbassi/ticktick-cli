@@ -360,6 +360,11 @@ Use `ticktick-cli mcp --extended` (or `"args": ["mcp", "--extended"]` in a clien
 | Tool | Additional behavior with `--extended` |
 | --- | --- |
 | `add_task` | Set `dry_run: true` to preview the request with `dryRun: true`. Project and column names can trigger lookups. An uncached inbox stays `inbox` and its column stays unresolved, avoiding the temporary inbox probe. |
+| `add_tasks`, `edit_tasks` | Pass `tasks` containing individual `add_task` or `edit_task` inputs. To preview a batch of creates, set `dry_run: true` on every item. |
+| `move_tasks` | Pass `moves` containing `task_id`, `from_project` and `to_project` per item. One request moves all tasks. |
+| `delete_tasks`, `set_subtasks`, `unparent_tasks` | Pass `project` and `task_ids`. Setting parents also requires `parent_id`. Deletes are permanent. |
+
+Batch creates, edits, deletes and parent changes return ordered results with `id` (the input title for creates), `status`, and `data` or `error`. If any item fails, the tool reports an error with the full results. Check those results before retrying. Successful writes are kept.
 
 ### stdio (default)
 
