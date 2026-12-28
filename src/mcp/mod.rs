@@ -37,6 +37,7 @@ use tokio::sync::watch;
 #[derive(Clone)]
 pub struct TickTickServer {
     tool_router: ToolRouter<Self>,
+    extended: bool,
 }
 
 type ReadFn = fn() -> Result<Value, String>;
@@ -318,6 +319,7 @@ pub fn run(opts: McpOptions) -> Result<(), String> {
     let transport = transport(opts)?;
     let server = TickTickServer {
         tool_router: tools::router(extended),
+        extended,
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
