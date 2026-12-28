@@ -68,7 +68,6 @@ pub struct AddTaskParams {
     pub title: String,
     /// Preview the task body without creating it. Named projects and columns may require reads.
     #[serde(default)]
-    #[schemars(extend("x-cli" = true))]
     pub dry_run: bool,
     /// Project name or ID. Supports fuzzy matching. Omit for inbox.
     #[serde(default)]

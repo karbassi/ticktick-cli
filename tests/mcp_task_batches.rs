@@ -1,6 +1,6 @@
 mod common;
 
-use common::{HEX_PROJECT, McpBuilder, mock_projects, v1};
+use common::{HEX_PROJECT, mock_projects, v1};
 use httpmock::prelude::*;
 use serde_json::json;
 
@@ -22,7 +22,7 @@ fn move_resolves_all_projects_once_and_posts_one_array() {
         when.method(GET).path(v1("/project/b/task/t1"));
         then.status(500);
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let result = c
         .call_tool(
             "move_tasks",
@@ -56,7 +56,7 @@ fn optional_move_readback_preserves_extra_fields_and_tolerates_sync_delay() {
         when.method(GET).path(v1("/project/inbox123/task/b"));
         then.status(404);
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let result = c
         .call_tool(
             "move_tasks",
@@ -87,7 +87,7 @@ fn move_failure_in_a_successful_http_response_is_reported() {
         then.status(200)
             .json_body(json!({"id2error":{"t2":"missing"}}));
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let result = c.call_tool(
         "move_tasks",
         json!({"moves":[
@@ -119,7 +119,7 @@ fn batch_edit_reports_errors_in_place_and_continues_with_independent_patches() {
             .json_body(json!({"taskId":"c","projectId":HEX_PROJECT,"title":"Rename"}));
         then.status(200).json_body(json!({"id":"c"}));
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let result = c.call_tool(
         "edit_tasks",
         json!({"tasks":[
@@ -155,7 +155,7 @@ fn batch_previews_and_creates_use_independent_task_fields() {
             .json_body(json!({"title":"B","tags":["out"]}));
         then.status(200).json_body(json!({"id":"b"}));
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     let mut args = json!({"tasks":[{"title":"A","priority":"high","dry_run":true},{"title":"B","tags":["out"],"dry_run":"yes"}]});
     let rows = c.call_tool("add_tasks", args.clone()).ok().json();
     assert_eq!(rows[0]["data"]["priority"], 5);
@@ -174,7 +174,7 @@ fn batch_previews_and_creates_use_independent_task_fields() {
 fn ids_are_applied_to_each_child_and_delete_in_the_resolved_project() {
     let server = MockServer::start();
     let projects = mock_projects(&server, json!([{"id":"p","name":"Home"}]));
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     for (tool, parent) in [("set_subtasks", "top"), ("unparent_tasks", "")] {
         let updates: Vec<_> = ["a", "b"]
             .iter()
@@ -218,13 +218,13 @@ fn ids_are_applied_to_each_child_and_delete_in_the_resolved_project() {
 }
 
 #[test]
-fn invalid_batches_and_compatibility_mode_never_reach_the_api() {
+fn invalid_batches_never_reach_the_api() {
     let server = MockServer::start();
     let api = server.mock(|when, then| {
         when.any_request();
         then.status(200);
     });
-    let mut c = McpBuilder::new(&server).extended().start();
+    let mut c = common::start(&server);
     for (tool, args) in [
         ("edit_tasks", json!({"tasks":[]})),
         ("move_tasks", json!({"moves":[]})),
@@ -252,11 +252,23 @@ fn invalid_batches_and_compatibility_mode_never_reach_the_api() {
             result.text
         );
     }
-    let mut compat = common::start(&server);
-    assert!(
-        compat
-            .call_tool("delete_tasks", json!({"project":"inbox","task_ids":["a"]}))
-            .is_error
-    );
     api.assert_calls(0);
+}
+
+#[test]
+fn batch_inputs_match_the_corresponding_single_task_schemas() {
+    let server = MockServer::start();
+    let tools = common::start(&server).list_tools();
+    let schema =
+        |name: &str| &tools.iter().find(|tool| tool["name"] == name).unwrap()["inputSchema"];
+    for (batch, field, single) in [
+        ("add_tasks", "tasks", "add_task"),
+        ("edit_tasks", "tasks", "edit_task"),
+        ("move_tasks", "moves", "move_task"),
+    ] {
+        let item = &schema(batch)["properties"][field]["items"];
+        for key in ["properties", "required", "additionalProperties"] {
+            assert_eq!(item[key], schema(single)[key], "{batch} {key}");
+        }
+    }
 }

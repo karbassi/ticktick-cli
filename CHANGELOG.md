@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `mcp --extended` opts into CLI extensions over stdio or HTTP. `add_task` accepts `dry_run: true` to preview the task without writing, even for an uncached inbox. Plain `mcp` keeps the Python contract.
-- In `mcp --extended`, batch task tools create, edit, move, delete, set parents and remove parents. Moves use one write. Other operations report individual outcomes in input order.
+- `add_task` accepts `dry_run: true` to preview a task without writing, even for an uncached Inbox. This works over stdio and HTTP.
+- Batch task tools create, edit, move, delete, set parents and remove parents. Moves use one write. Other operations report individual outcomes in input order.
 
 ## [1.0.0-rc.7]
 

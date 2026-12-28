@@ -222,6 +222,11 @@
             ],
             "default": null,
             "description": "Reminder triggers, e.g. [\"TRIGGER:PT0S\"] (at due time) or\n[\"TRIGGER:-PT15M\"] (15 min before). Omit to get the default when the task\nhas a date: at the due time for timed tasks, 9am for all-day tasks. Pass\n[] for no reminder."
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Preview the task body without creating it. Named projects and columns may require reads.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -433,7 +438,7 @@
     },
     {
       "name": "delete_task",
-      "description": "Permanently delete a task.\n\nThis action cannot be undone. The task is moved to trash first but\nthis API call removes it entirely.",
+      "description": "Delete a task. An ID lookup can still return a deleted task. Check the active list or trash to verify removal.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2015,6 +2020,151 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      }
+    },
+    {
+      "name": "add_tasks",
+      "description": "Create or preview several tasks. Check per-title results before retrying failures.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tasks": {
+            "description": "One add_task input per task. Use dry_run on every entry or on none.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      }
+    },
+    {
+      "name": "edit_tasks",
+      "description": "Edit tasks independently. Sends one request per task and reports individual successes and errors.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tasks": {
+            "description": "One edit_task input per task, with independent fields and projects.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      }
+    },
+    {
+      "name": "move_tasks",
+      "description": "Move several tasks between projects in a single batch request.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fetch_tasks": {
+            "default": false,
+            "description": "Fetch each task from its destination after moving it, as the CLI does.\nOff by default so a batch of IDs uses only one request.",
+            "type": "boolean"
+          },
+          "moves": {
+            "description": "One source and destination per task.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "moves"
+        ]
+      }
+    },
+    {
+      "name": "delete_tasks",
+      "description": "Delete several tasks from one project. Check per-ID results before retrying. Deleted tasks may still appear in the trash.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "Project name or ID shared by the tasks.",
+            "type": "string"
+          },
+          "task_ids": {
+            "description": "Distinct task IDs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "project",
+          "task_ids"
+        ]
+      }
+    },
+    {
+      "name": "set_subtasks",
+      "description": "Make several tasks children of the same parent within one project.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parent_id": {
+            "description": "Parent task ID.",
+            "type": "string"
+          },
+          "project": {
+            "description": "Project name or ID shared by the parent and children.",
+            "type": "string"
+          },
+          "task_ids": {
+            "description": "Distinct child task IDs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "project",
+          "parent_id",
+          "task_ids"
+        ]
+      }
+    },
+    {
+      "name": "unparent_tasks",
+      "description": "Remove parents from several tasks in one project.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "Project name or ID shared by the tasks.",
+            "type": "string"
+          },
+          "task_ids": {
+            "description": "Distinct task IDs.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "project",
+          "task_ids"
+        ]
       }
     }
   ],
